@@ -1,0 +1,90 @@
+# USB Credential Provider
+
+Windows oturumunu bir USB bellekle açan credential provider (LogonUI eklentisi) ve anahtarı oluşturan provisioning tool.
+Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
+
+## Nasıl çalışır
+
+- **USB'de parola yok.** USB'de `winlogin.key` var: rastgele 32 byte token ve kullanıcının SID'i.
+- **Parola makinede**, LSA private data içinde (`L$UsbCredProv_<SID>`): sadece SYSTEM ve yöneticiler okuyabilir.
+  AES-256-GCM ile şifreli, anahtar `HMAC-SHA256(token, "UsbCredProv v2" || USB donanım seri no || SID)`.
+- Sonuç:
+  - USB tek başına parolayı vermez.
+  - Anahtar dosyası başka bir flash'a kopyalanırsa çalışmaz (seri no farklı).
+  - Makinedeki sıradan programlar kaydı okuyamaz.
+- **Hesap kilitlenmez:** USB'deki parola reddedilirse (ör. Windows parolası değişti) o kayıt bloklanır
+  (`HKLM\SOFTWARE\UsbCredProv\Blocked`) ve bir daha denenmez. Provisioning tool ile yeniden kayıt bloğu kaldırır.
+
+### Giriş davranışı
+
+| Durum | Ne olur |
+|---|---|
+| USB kilit ekranı gelmeden takılı | Kilit ekranı görünür. Perde kaydırılınca tile seçilir ve Enter'a basmadan giriş yapılır. |
+| Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
+| USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
+| Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
+| Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
+
+### Sınırlamalar
+
+- USB belleğin **donanım seri numarası** olmalı. Seri numarası olmayan ucuz bellekleri tool reddeder.
+  Donanım seri no (USB descriptor) formatla değişmez; volume seri no kullanılmıyor.
+- Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
+- Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
+
+## Derleme
+
+GitHub Actions her push'ta Windows'ta derler (`.github/workflows/build.yml`): `Debug|x64` ve `Release|x64`,
+`/W4 /WX`, statik CRT. Release çıktıları run sayfasında `usb-credential-provider-x64` artifact'i olarak iner.
+
+Lokal: Visual Studio 2022 (v143), `CredentialProvider2/CredentialProvider/cpp/SampleV2CredentialProvider.sln`
+ve `ProvisioningTool/ProvisioningTool.sln`, x64.
+
+## Kurulum
+
+Yönetici olarak:
+
+1. `SampleV2CredentialProvider.dll` dosyasını `C:\Windows\System32\` altına kopyalayın.
+2. Eski sürüm kuruluysa önce `Unregister.reg` (eski Microsoft örnek CLSID'sini de siler).
+3. `register.reg` dosyasını çalıştırın.
+4. USB'yi takın, `ProvisioningTool.exe` çalıştırın (UAC ister), `[1]` seçin: sürücü → kullanıcı → parola.
+   Tool parolayı Windows'a doğrulatır ve sonunda anahtarı test eder.
+
+Eski (v1, DPAPI) `winlogin.key` dosyaları bu sürümle çalışmaz. Tool ile yeniden oluşturun.
+
+## Kaldırma
+
+1. `ProvisioningTool.exe` → `[2]` (LSA kaydını siler).
+2. `Unregister.reg`.
+3. Oturumu kapatıp açtıktan sonra DLL'i `System32`'den silin.
+
+## Kurtarma (LogonUI açılmazsa)
+
+Bu provider parola tile'ını gizlemez, normalde parola ile giriş hep mümkündür. LogonUI çökerse:
+
+1. Giriş ekranında Shift basılıyken **Yeniden başlat** → Sorun gider → Gelişmiş seçenekler → Komut İstemi.
+2. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
+3. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
+4. `reg unload HKLM\OFF`, yeniden başlat.
+
+(WinRE'de sistem sürücüsü `C:` dışında bir harf alabilir, `dir D:\Windows` ile kontrol edin.)
+
+## VM'de test planı
+
+Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
+
+1. **Kurmadan önce snapshot alın.**
+2. USB belleği VM'e geçirin: virt-manager → Add Hardware → USB Host Device.
+3. Kurulum + provisioning.
+4. Senaryolar:
+   - [ ] Soğuk açılış, USB takılı: kilit ekranı görünüyor mu, perde kalkınca Enter'sız giriş?
+   - [ ] Win+L, USB takılı: kilit ekranı görünüyor mu (hemen açılmamalı), perde kalkınca giriş?
+   - [ ] Kilit ekranı açıkken USB takma: hemen giriş.
+   - [ ] USB yok: tile'da "algılanmadı", parola tile'ı çalışıyor.
+   - [ ] Anahtar dosyasını başka bir flash'a kopyala: "eşleşmiyor" mesajı, giriş yok.
+   - [ ] Windows parolasını değiştir, USB ile dene: tek başarısız deneme, sonra "bloklandı" mesajı;
+         Olay Görüntüleyicisi → Security 4625 sadece **bir** kez.
+   - [ ] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
+   - [ ] Standart kullanıcıyla `L$UsbCredProv_*` okunamıyor (ör. PowerShell'de LsaRetrievePrivateData → access denied).
+   - [ ] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
+   - [ ] Microsoft hesabına bağlı kullanıcı ile giriş.
