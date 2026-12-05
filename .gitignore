@@ -1,0 +1,31 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.VC.db
+*.ipch
+
+# Build output
+x64/
+Win32/
+Debug/
+Release/
+SampleV2.*/
+*.obj
+*.pdb
+*.ilk
+*.iobj
+*.ipdb
+*.idb
+*.tlog
+*.lastbuildstate
+*.recipe
+*.log
+*.res
+*.exe
+*.dll
+*.lib
+*.exp
+
+# Local test keys
+*.key
