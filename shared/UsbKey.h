@@ -27,7 +27,7 @@ namespace usbkey
     constexpr wchar_t kKeyFileName[] = L"winlogin.key";
     constexpr DWORD kTokenBytes = 32;
     constexpr DWORD kRecordIdBytes = 16;
-    constexpr DWORD kMaxSidChars = 184;        // SECURITY_MAX_SID_STRING_CHARACTERS
+    constexpr DWORD kMaxSidChars = 187;        // SECURITY_MAX_SID_STRING_CHARACTERS (with terminator)
     constexpr DWORD kMaxSerialChars = 128;
     constexpr DWORD kMaxPasswordChars = 256;
 
@@ -58,8 +58,11 @@ namespace usbkey
     // Reads the storage device's hardware serial number for a drive root.
     HRESULT GetDriveSerial(_In_ PCWSTR pszRoot, _Out_writes_(cchSerial) PWSTR pszSerial, DWORD cchSerial);
 
-    // Finds the first USB drive holding a key file. Fills pDrive on success.
-    bool FindKeyDrive(_Out_ UsbDrive* pDrive);
+    // Finds USB drives holding a key file, at most cMax. Returns the count.
+    DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax);
+
+    // True if any USB drive holds a key file.
+    bool IsAnyKeyPresent();
 
     HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey);
 
@@ -76,7 +79,8 @@ namespace usbkey
     HRESULT DeleteRecord(_In_ PCWSTR pszSid);
     bool    IsEnrolled(_In_ PCWSTR pszSid);
 
-    // Finds the stick, checks it belongs to pszSid, opens the record.
+    // Finds the stick whose key file belongs to pszSid (several sticks may be
+    // plugged in) and opens the record.
     // On success *ppszPassword is CoTaskMemAlloc'd; wipe it with
     // FreePassword. pRecordId (optional) receives the record id, for Block.
     HRESULT UnlockPassword(_In_ PCWSTR pszSid,

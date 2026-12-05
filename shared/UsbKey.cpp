@@ -459,12 +459,12 @@ HRESULT GetDriveSerial(_In_ PCWSTR pszRoot, _Out_writes_(cchSerial) PWSTR pszSer
     return hr;
 }
 
-bool FindKeyDrive(_Out_ UsbDrive* pDrive)
+DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
 {
     ErrorModeScope errorMode;
-    ZeroMemory(pDrive, sizeof(*pDrive));
+    DWORD cFound = 0;
     DWORD mask = GetLogicalDrives();
-    for (int i = 0; i < 26; i++)
+    for (int i = 0; i < 26 && cFound < cMax; i++)
     {
         if (!(mask & (1u << i)))
         {
@@ -484,12 +484,18 @@ bool FindKeyDrive(_Out_ UsbDrive* pDrive)
         WCHAR szSerial[kMaxSerialChars];
         if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial)))
         {
-            StringCchCopyW(pDrive->szRoot, ARRAYSIZE(pDrive->szRoot), szRoot);
-            StringCchCopyW(pDrive->szSerial, ARRAYSIZE(pDrive->szSerial), szSerial);
-            return true;
+            UsbDrive& d = pDrives[cFound++];
+            StringCchCopyW(d.szRoot, ARRAYSIZE(d.szRoot), szRoot);
+            StringCchCopyW(d.szSerial, ARRAYSIZE(d.szSerial), szSerial);
         }
     }
-    return false;
+    return cFound;
+}
+
+bool IsAnyKeyPresent()
+{
+    UsbDrive drive;
+    return FindKeyDrives(&drive, 1) > 0;
 }
 
 HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
@@ -720,18 +726,36 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
 {
     *ppszPassword = nullptr;
 
-    UsbDrive drive;
-    if (!FindKeyDrive(&drive))
+    UsbDrive drives[8];
+    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
+    if (cDrives == 0)
     {
         return E_USBKEY_NO_DEVICE;
     }
 
+    // Use the stick whose key file names this user; several may be plugged in.
     KeyFile key;
-    HRESULT hr = ReadKeyFile(drive.szRoot, &key);
-    if (FAILED(hr))
+    const UsbDrive* pDrive = nullptr;
+    HRESULT hr = E_USBKEY_OTHER_USER;
+    for (DWORD i = 0; i < cDrives && pDrive == nullptr; i++)
     {
+        HRESULT hrRead = ReadKeyFile(drives[i].szRoot, &key);
+        if (SUCCEEDED(hrRead) && CompareStringOrdinal(key.szSid, -1, pszSid, -1, TRUE) == CSTR_EQUAL)
+        {
+            pDrive = &drives[i];
+            hr = S_OK;
+        }
+        else if (FAILED(hrRead) && hr == E_USBKEY_OTHER_USER)
+        {
+            hr = hrRead; // report a broken file over "other user"
+        }
+    }
+    if (pDrive == nullptr)
+    {
+        SecureZeroMemory(&key, sizeof(key));
         return hr;
     }
+    const UsbDrive& drive = *pDrive;
 
     BYTE record[kMaxRecordBytes];
     DWORD cbRecord = 0;
@@ -741,11 +765,7 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
     DWORD cbAad = 0;
     WCHAR szPassword[kMaxPasswordChars + 1] = {};
 
-    if (CompareStringOrdinal(key.szSid, -1, pszSid, -1, TRUE) != CSTR_EQUAL)
-    {
-        hr = E_USBKEY_OTHER_USER;
-    }
-    else if (drive.szSerial[0] == L'\0')
+    if (drive.szSerial[0] == L'\0')
     {
         hr = E_USBKEY_NO_SERIAL;
     }

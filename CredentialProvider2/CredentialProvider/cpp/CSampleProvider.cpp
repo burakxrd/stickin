@@ -24,21 +24,6 @@ namespace
 {
     constexpr DWORD kPollIntervalMs = 500;
     constexpr DWORD kStopWaitMs = 3000;
-
-    struct WorkerContext
-    {
-        CSampleProvider*            pProvider;          // AddRef'd for the thread
-        ICredentialProviderEvents*  pEvents;            // AddRef'd for the thread
-        UINT_PTR                    upAdviseContext;
-        HANDLE                      hStop;              // thread's own handle
-        volatile LONG*              pfKeyInserted;      // lives in pProvider
-    };
-
-    bool IsKeyPresent()
-    {
-        usbkey::UsbDrive drive;
-        return usbkey::FindKeyDrive(&drive);
-    }
 }
 
 CSampleProvider::CSampleProvider() :
@@ -48,8 +33,7 @@ CSampleProvider::CSampleProvider() :
     _cpus(CPUS_LOGON),
     _pCredProviderUserArray(nullptr),
     _hWorkerThread(nullptr),
-    _hWorkerStop(nullptr),
-    _fKeyInserted(0)
+    _pWorker(nullptr)
 {
     ZeroMemory(_rgpCredentials, sizeof(_rgpCredentials));
     DllAddRef();
@@ -99,59 +83,45 @@ HRESULT CSampleProvider::Advise(
 {
     // A second Advise without UnAdvise: stop the old watcher first.
     _StopWorker();
-    InterlockedExchange(&_fKeyInserted, 0);
 
-    WorkerContext* pCtx = new(std::nothrow) WorkerContext();
-    if (pCtx == nullptr)
+    WorkerShared* pShared = new(std::nothrow) WorkerShared();
+    if (pShared == nullptr)
     {
         return E_OUTOFMEMORY;
     }
-
-    HRESULT hr = S_OK;
-    _hWorkerStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (_hWorkerStop == nullptr ||
-        !DuplicateHandle(GetCurrentProcess(), _hWorkerStop, GetCurrentProcess(), &pCtx->hStop, 0, FALSE, DUPLICATE_SAME_ACCESS))
+    pShared->cRef = 1; // the provider's reference
+    pShared->fKeyInserted = 0;
+    pShared->pEvents = pcpe;
+    pShared->upAdviseContext = upAdviseContext;
+    pShared->hStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (pShared->hStop == nullptr)
     {
-        hr = HRESULT_FROM_WIN32(GetLastError());
+        delete pShared;
+        return S_OK; // the tile works without the watcher; only live updates are lost
     }
+    pcpe->AddRef();
 
-    if (SUCCEEDED(hr))
+    InterlockedIncrement(&pShared->cRef); // the thread's reference
+    _hWorkerThread = CreateThread(nullptr, 0, _ThreadProc, pShared, 0, nullptr);
+    if (_hWorkerThread == nullptr)
     {
-        pCtx->pProvider = this;
-        pCtx->pEvents = pcpe;
-        pCtx->upAdviseContext = upAdviseContext;
-        pCtx->pfKeyInserted = &_fKeyInserted;
-        AddRef();
-        pcpe->AddRef();
-
-        _hWorkerThread = CreateThread(nullptr, 0, _ThreadProc, pCtx, 0, nullptr);
-        if (_hWorkerThread == nullptr)
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-            pcpe->Release();
-            Release();
-        }
+        InterlockedDecrement(&pShared->cRef);
+        pcpe->Release();
+        pShared->pEvents = nullptr;
+        _ReleaseShared(pShared);
+        return S_OK;
     }
+    _pWorker = pShared;
+    return S_OK;
+}
 
-    if (FAILED(hr))
+void CSampleProvider::_ReleaseShared(WorkerShared* pShared)
+{
+    if (InterlockedDecrement(&pShared->cRef) == 0)
     {
-        if (pCtx->hStop)
-        {
-            CloseHandle(pCtx->hStop);
-        }
-        delete pCtx;
-        if (_hWorkerStop)
-        {
-            CloseHandle(_hWorkerStop);
-            _hWorkerStop = nullptr;
-        }
-        // The tile still works without the watcher; only live updates are lost.
-        if (FAILED(hr) && hr != E_OUTOFMEMORY)
-        {
-            hr = S_OK;
-        }
+        CloseHandle(pShared->hStop);
+        delete pShared;
     }
-    return hr;
 }
 
 HRESULT CSampleProvider::UnAdvise()
@@ -162,50 +132,55 @@ HRESULT CSampleProvider::UnAdvise()
 
 void CSampleProvider::_StopWorker()
 {
-    if (_hWorkerThread != nullptr)
+    if (_pWorker == nullptr)
     {
-        SetEvent(_hWorkerStop);
-        // The thread holds its own references, so if a slow drive keeps it
-        // busy past the timeout we can still go on safely.
-        WaitForSingleObject(_hWorkerThread, kStopWaitMs);
-        CloseHandle(_hWorkerThread);
-        _hWorkerThread = nullptr;
+        return;
     }
-    if (_hWorkerStop != nullptr)
+    SetEvent(_pWorker->hStop);
+    DWORD dwWait = WaitForSingleObject(_hWorkerThread, kStopWaitMs);
+    CloseHandle(_hWorkerThread);
+    _hWorkerThread = nullptr;
+
+    if (dwWait == WAIT_OBJECT_0)
     {
-        CloseHandle(_hWorkerStop);
-        _hWorkerStop = nullptr;
+        // Thread is gone: release LogonUI's events sink here, on LogonUI's thread.
+        _pWorker->pEvents->Release();
     }
+    // else: a hung drive keeps the thread busy. It may still call the events
+    // sink once, so its reference is deliberately leaked rather than released
+    // under it. The thread exits on its own once the drive call returns.
+    // pEvents is left set: the thread may read it at any point.
+    _ReleaseShared(_pWorker);
+    _pWorker = nullptr;
 }
 
+// The watcher thread touches only the WorkerShared block, never the provider.
 DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
 {
-    WorkerContext* pCtx = static_cast<WorkerContext*>(lpParameter);
+    WorkerShared* pShared = static_cast<WorkerShared*>(lpParameter);
+    ICredentialProviderEvents* pEvents = pShared->pEvents;
 
     // Pin the DLL so it cannot unload while this thread still runs its code.
     HMODULE hSelf = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                        reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
 
-    bool fWasPresent = IsKeyPresent();
-    while (WaitForSingleObject(pCtx->hStop, kPollIntervalMs) == WAIT_TIMEOUT)
+    bool fWasPresent = usbkey::IsAnyKeyPresent();
+    while (WaitForSingleObject(pShared->hStop, kPollIntervalMs) == WAIT_TIMEOUT)
     {
-        bool fIsPresent = IsKeyPresent();
+        bool fIsPresent = usbkey::IsAnyKeyPresent();
         if (fIsPresent != fWasPresent)
         {
             fWasPresent = fIsPresent;
-            InterlockedExchange(pCtx->pfKeyInserted, fIsPresent ? 1 : 0);
-            if (WaitForSingleObject(pCtx->hStop, 0) == WAIT_TIMEOUT)
+            InterlockedExchange(&pShared->fKeyInserted, fIsPresent ? 1 : 0);
+            if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
-                pCtx->pEvents->CredentialsChanged(pCtx->upAdviseContext);
+                pEvents->CredentialsChanged(pShared->upAdviseContext);
             }
         }
     }
 
-    CloseHandle(pCtx->hStop);
-    pCtx->pEvents->Release();
-    pCtx->pProvider->Release();
-    delete pCtx;
+    _ReleaseShared(pShared);
 
     if (hSelf)
     {
@@ -253,26 +228,30 @@ HRESULT CSampleProvider::GetCredentialCount(
         return S_OK;
     }
 
+    // Autologon here would skip the lock screen curtain, so only do it when
+    // the key was just plugged in. A key that was already there is handled
+    // by SetSelected once the curtain is lifted.
+    bool fJustInserted = _pWorker != nullptr && InterlockedExchange(&_pWorker->fKeyInserted, 0) != 0;
+
     // Default to the tile whose user the plugged-in key belongs to.
     DWORD dwDefault = 0;
-    bool fKeyUsable = false;
+    bool fCanAutoLogon = false;
     for (DWORD i = 0; i < _cCredentials; i++)
     {
-        if (SUCCEEDED(_rgpCredentials[i]->RefreshStatus()) && !fKeyUsable)
+        if (fJustInserted)
+        {
+            _rgpCredentials[i]->OnKeyInserted();
+        }
+        if (_rgpCredentials[i]->CanAutoLogon() && !fCanAutoLogon)
         {
             dwDefault = i;
-            fKeyUsable = true;
+            fCanAutoLogon = true;
         }
     }
 
     *pdwCount = _cCredentials;
     *pdwDefault = dwDefault;
-
-    // Autologon here would skip the lock screen curtain, so only do it when
-    // the key was just plugged in. A key that was already there is handled
-    // by SetSelected once the curtain is lifted.
-    bool fJustInserted = InterlockedExchange(&_fKeyInserted, 0) != 0;
-    *pbAutoLogonWithDefault = (fJustInserted && fKeyUsable) ? TRUE : FALSE;
+    *pbAutoLogonWithDefault = (fJustInserted && fCanAutoLogon) ? TRUE : FALSE;
     return S_OK;
 }
 

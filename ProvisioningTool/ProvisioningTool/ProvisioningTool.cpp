@@ -164,8 +164,10 @@ namespace
     }
 
     // Asks for a user name (default: the user running the tool) and
-    // resolves it to a SID string.
+    // resolves it to the account's own name, its domain (the computer name
+    // for local accounts) and its SID string.
     bool SelectUser(_Out_writes_(cchUser) PWSTR pszUser, DWORD cchUser,
+                    _Out_writes_(cchDomain) PWSTR pszDomain, DWORD cchDomain,
                     _Out_writes_(cchSid) PWSTR pszSid, DWORD cchSid)
     {
         WCHAR szDefault[256] = {};
@@ -188,9 +190,9 @@ namespace
         BYTE sidBuf[SECURITY_MAX_SID_SIZE];
         DWORD cbSid = sizeof(sidBuf);
         WCHAR szDomain[256];
-        DWORD cchDomain = ARRAYSIZE(szDomain);
+        DWORD cchDomainLookup = ARRAYSIZE(szDomain);
         SID_NAME_USE use;
-        if (!LookupAccountNameW(nullptr, pszUser, sidBuf, &cbSid, szDomain, &cchDomain, &use))
+        if (!LookupAccountNameW(nullptr, pszUser, sidBuf, &cbSid, szDomain, &cchDomainLookup, &use))
         {
             wprintf(L"ERROR: User '%s' not found (error %lu).\n", pszUser, GetLastError());
             return false;
@@ -213,17 +215,26 @@ namespace
         {
             return false;
         }
-        wprintf(L"User: %s\\%s  SID: %s\n", szDomain, pszUser, pszSid);
+
+        // Canonical name and domain, also when the input was DOMAIN\user or a UPN.
+        DWORD cchName = cchUser;
+        DWORD cchDom = cchDomain;
+        if (!LookupAccountSidW(nullptr, sidBuf, pszUser, &cchName, pszDomain, &cchDom, &use))
+        {
+            wprintf(L"ERROR: Could not resolve the account (error %lu).\n", GetLastError());
+            return false;
+        }
+        wprintf(L"User: %s\\%s  SID: %s\n", pszDomain, pszUser, pszSid);
         return true;
     }
 
     // Checks the password with Windows before it is stored, so a typo never
     // ends up on the key (a wrong key plus autologon could lock the account).
     // Returns S_OK, S_FALSE (wrong password) or a failure the user may override.
-    HRESULT VerifyPassword(PCWSTR pszUser, PCWSTR pszPassword)
+    HRESULT VerifyPassword(PCWSTR pszUser, PCWSTR pszDomain, PCWSTR pszPassword)
     {
         HANDLE hToken = nullptr;
-        if (LogonUserW(pszUser, L".", pszPassword, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &hToken))
+        if (LogonUserW(pszUser, pszDomain, pszPassword, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &hToken))
         {
             CloseHandle(hToken);
             return S_OK;
@@ -240,9 +251,12 @@ namespace
     }
 
     // Reads and confirms the password, then checks it with Windows.
-    bool GetVerifiedPassword(PCWSTR pszUser, _Out_writes_(cch) PWSTR pszPassword, DWORD cch)
+    // Password buffers: max length + CR + LF + terminator.
+    constexpr DWORD kPasswordBufferChars = usbkey::kMaxPasswordChars + 3;
+
+    bool GetVerifiedPassword(PCWSTR pszUser, PCWSTR pszDomain, _Out_writes_(cch) PWSTR pszPassword, DWORD cch)
     {
-        WCHAR szConfirm[usbkey::kMaxPasswordChars + 2];
+        WCHAR szConfirm[kPasswordBufferChars];
         bool fOk = false;
 
         for (int attempt = 0; attempt < kMaxPasswordTries && !fOk; attempt++)
@@ -270,7 +284,7 @@ namespace
                 continue;
             }
 
-            HRESULT hr = VerifyPassword(pszUser, pszPassword);
+            HRESULT hr = VerifyPassword(pszUser, pszDomain, pszPassword);
             if (hr == S_OK)
             {
                 wprintf(L"Password verified with Windows.\n");
@@ -305,14 +319,36 @@ namespace
         }
 
         WCHAR szUser[256];
+        WCHAR szDomain[256];
         WCHAR szSid[usbkey::kMaxSidChars];
-        if (!SelectUser(szUser, ARRAYSIZE(szUser), szSid, ARRAYSIZE(szSid)))
+        if (!SelectUser(szUser, ARRAYSIZE(szUser), szDomain, ARRAYSIZE(szDomain), szSid, ARRAYSIZE(szSid)))
         {
             return 1;
         }
 
-        WCHAR szPassword[usbkey::kMaxPasswordChars + 2];
-        if (!GetVerifiedPassword(szUser, szPassword, ARRAYSIZE(szPassword)))
+        // Do not silently take over a stick that holds another user's key.
+        usbkey::KeyFile existing;
+        if (SUCCEEDED(usbkey::ReadKeyFile(drive.szRoot, &existing)) &&
+            CompareStringOrdinal(existing.szSid, -1, szSid, -1, TRUE) != CSTR_EQUAL)
+        {
+            WCHAR szOtherSid[usbkey::kMaxSidChars];
+            StringCchCopyW(szOtherSid, ARRAYSIZE(szOtherSid), existing.szSid);
+            SecureZeroMemory(&existing, sizeof(existing));
+            wprintf(L"\nWARNING: This stick holds the key of another user (SID %s).\n"
+                    L"Overwriting it stops that user's USB login.\n", szOtherSid);
+            if (!AskYesNo(L"Overwrite?"))
+            {
+                return 1;
+            }
+            if (usbkey::IsEnrolled(szOtherSid) && AskYesNo(L"Also remove that user's USB login record on this PC?"))
+            {
+                usbkey::DeleteRecord(szOtherSid);
+            }
+        }
+        SecureZeroMemory(&existing, sizeof(existing));
+
+        WCHAR szPassword[kPasswordBufferChars];
+        if (!GetVerifiedPassword(szUser, szDomain, szPassword, ARRAYSIZE(szPassword)))
         {
             wprintf(L"Nothing was changed.\n");
             return 1;
@@ -322,8 +358,10 @@ namespace
         HRESULT hr = usbkey::NewKey(szSid, &key);
         if (SUCCEEDED(hr))
         {
-            // Temp file first, then the LSA record, then rename: a failure
-            // in between leaves the previous key and record working.
+            // Temp file first, then the LSA record, then rename. A failure
+            // before the record is stored changes nothing. A failure of the
+            // final rename leaves the new record with the old key file, so
+            // the tool must be run again (it says so below).
             hr = usbkey::WriteKeyFileTemp(drive.szRoot, key);
             if (FAILED(hr))
             {
@@ -345,7 +383,7 @@ namespace
             if (FAILED(hr))
             {
                 wprintf(L"ERROR: The record is stored but the key file could not be finalized (0x%08lX).\n"
-                        L"Run the tool again before using the key.\n", static_cast<unsigned long>(hr));
+                        L"The old key on this stick no longer works. Run the tool again.\n", static_cast<unsigned long>(hr));
             }
         }
 
@@ -373,8 +411,9 @@ namespace
     int Remove()
     {
         WCHAR szUser[256];
+        WCHAR szDomain[256];
         WCHAR szSid[usbkey::kMaxSidChars];
-        if (!SelectUser(szUser, ARRAYSIZE(szUser), szSid, ARRAYSIZE(szSid)))
+        if (!SelectUser(szUser, ARRAYSIZE(szUser), szDomain, ARRAYSIZE(szDomain), szSid, ARRAYSIZE(szSid)))
         {
             return 1;
         }

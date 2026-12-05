@@ -92,11 +92,19 @@ public:
     // Returns S_OK when the key is usable, a usbkey::E_USBKEY_* otherwise.
     HRESULT RefreshStatus();
 
+    // True if the key is usable and no earlier attempt in this LogonUI
+    // session failed (see _fSuppressAutoLogon).
+    bool CanAutoLogon();
+
+    // The key was just plugged in: a deliberate retry, allow autologon again.
+    void OnKeyInserted() { _fSuppressAutoLogon = false; }
+
     PCWSTR UserSid() const { return _pszUserSid; }
 
 private:
     virtual ~CSampleCredential();
     void _SetStatus(_In_ PCWSTR pszStatus);
+    HRESULT _CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId, _Outptr_opt_result_maybenull_ PWSTR* ppszPassword);
 
     long                                    _cRef;
     CREDENTIAL_PROVIDER_USAGE_SCENARIO      _cpus;
@@ -112,4 +120,13 @@ private:
     // just submitted, so a wrong-password result can block it.
     bool                                    _fRecordSubmitted;
     BYTE                                    _rgbSubmittedRecordId[usbkey::kRecordIdBytes];
+
+    // Any failed attempt turns autologon off until the key is replugged, so
+    // a locked/disabled/restricted account is not resubmitted in a loop.
+    bool                                    _fSuppressAutoLogon;
+
+    // In-memory copy of the wrong-password block, in case the registry
+    // write in usbkey::BlockRecord fails.
+    bool                                    _fMemBlocked;
+    BYTE                                    _rgbMemBlockedId[usbkey::kRecordIdBytes];
 };

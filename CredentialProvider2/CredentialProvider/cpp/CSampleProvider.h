@@ -18,7 +18,7 @@ class CSampleProvider : public ICredentialProvider,
     public ICredentialProviderSetUserArray
 {
 public:
-    // IUnknown. Atomic: the USB watcher thread holds a reference too.
+    // IUnknown
     IFACEMETHODIMP_(ULONG) AddRef()
     {
         return InterlockedIncrement(&_cRef);
@@ -72,6 +72,19 @@ protected:
 private:
     static constexpr DWORD kMaxCredentials = 8;
 
+    // State shared with the USB watcher thread. Refcounted on its own so the
+    // thread never holds a reference to the provider (no cycle, and the
+    // provider is always destroyed on LogonUI's thread).
+    struct WorkerShared
+    {
+        volatile LONG               cRef;
+        volatile LONG               fKeyInserted;   // set on plug-in, consumed by GetCredentialCount
+        HANDLE                      hStop;
+        ICredentialProviderEvents*  pEvents;        // reference owned by the provider
+        UINT_PTR                    upAdviseContext;
+    };
+    static void _ReleaseShared(WorkerShared* pShared);
+
     void _ReleaseEnumeratedCredentials();
     HRESULT _EnumerateCredentials();
     void _StopWorker();
@@ -86,12 +99,6 @@ private:
     CREDENTIAL_PROVIDER_USAGE_SCENARIO  _cpus;
     ICredentialProviderUserArray*       _pCredProviderUserArray;
 
-    // USB watcher thread. It owns its own references (see _ThreadProc), so
-    // the provider can stop waiting for it without use-after-free.
     HANDLE                              _hWorkerThread;
-    HANDLE                              _hWorkerStop;
-
-    // Set by the watcher when a key is plugged in while LogonUI is showing;
-    // consumed by GetCredentialCount to log on once without a click.
-    volatile LONG                       _fKeyInserted;
+    WorkerShared*                       _pWorker;
 };

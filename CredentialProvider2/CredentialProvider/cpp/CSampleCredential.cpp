@@ -34,6 +34,8 @@ namespace
             return L"Bu bilgisayarda bu kullanıcı için USB anahtar kaydı yok.";
         case usbkey::E_USBKEY_MISMATCH:
             return L"USB anahtar bu bilgisayardaki kayıtla eşleşmiyor (kopya veya eski anahtar).";
+        case S_FALSE: // key usable, but the last attempt failed
+            return L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.";
         case usbkey::E_USBKEY_BLOCKED:
             return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
                    L"anahtar devre dışı. ProvisioningTool ile yeniden kaydedin.";
@@ -50,7 +52,9 @@ CSampleCredential::CSampleCredential():
     _pszQualifiedUserName(nullptr),
     _pCredProvCredentialEvents(nullptr),
     _fIsLocalUser(false),
-    _fRecordSubmitted(false)
+    _fRecordSubmitted(false),
+    _fSuppressAutoLogon(false),
+    _fMemBlocked(false)
 {
     DllAddRef();
 
@@ -58,6 +62,7 @@ CSampleCredential::CSampleCredential():
     ZeroMemory(_rgFieldStatePairs, sizeof(_rgFieldStatePairs));
     ZeroMemory(_rgFieldStrings, sizeof(_rgFieldStrings));
     ZeroMemory(_rgbSubmittedRecordId, sizeof(_rgbSubmittedRecordId));
+    ZeroMemory(_rgbMemBlockedId, sizeof(_rgbMemBlockedId));
 }
 
 CSampleCredential::~CSampleCredential()
@@ -161,11 +166,54 @@ void CSampleCredential::_SetStatus(_In_ PCWSTR pszStatus)
     }
 }
 
+// Opens the key for this user. Optionally returns the record id and the
+// password (caller frees it with usbkey::FreePassword).
+HRESULT CSampleCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId,
+                                     _Outptr_opt_result_maybenull_ PWSTR* ppszPassword)
+{
+    if (ppszPassword)
+    {
+        *ppszPassword = nullptr;
+    }
+    if (_pszUserSid == nullptr)
+    {
+        return E_UNEXPECTED;
+    }
+
+    PWSTR pszPassword = nullptr;
+    BYTE recordId[usbkey::kRecordIdBytes] = {};
+    HRESULT hr = usbkey::UnlockPassword(_pszUserSid, &pszPassword, recordId);
+    if (SUCCEEDED(hr) && _fMemBlocked && memcmp(recordId, _rgbMemBlockedId, sizeof(recordId)) == 0)
+    {
+        hr = usbkey::E_USBKEY_BLOCKED;
+    }
+    if (SUCCEEDED(hr))
+    {
+        if (pRecordId)
+        {
+            CopyMemory(pRecordId, recordId, sizeof(recordId));
+        }
+        if (ppszPassword)
+        {
+            *ppszPassword = pszPassword;
+            pszPassword = nullptr;
+        }
+    }
+    usbkey::FreePassword(pszPassword);
+    SecureZeroMemory(recordId, sizeof(recordId));
+    return hr;
+}
+
 HRESULT CSampleCredential::RefreshStatus()
 {
-    HRESULT hrKey = _pszUserSid ? usbkey::CheckKey(_pszUserSid) : E_UNEXPECTED;
-    _SetStatus(StatusMessage(hrKey));
+    HRESULT hrKey = _CheckKey(nullptr, nullptr);
+    _SetStatus(StatusMessage((SUCCEEDED(hrKey) && _fSuppressAutoLogon) ? S_FALSE : hrKey));
     return hrKey;
+}
+
+bool CSampleCredential::CanAutoLogon()
+{
+    return SUCCEEDED(RefreshStatus()) && !_fSuppressAutoLogon;
 }
 
 // LogonUI calls this when the tile is selected, which on the lock screen is
@@ -173,7 +221,7 @@ HRESULT CSampleCredential::RefreshStatus()
 // submit at once, so no Enter is needed. If not, the status line says why.
 HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
-    *pbAutoLogon = SUCCEEDED(RefreshStatus()) ? TRUE : FALSE;
+    *pbAutoLogon = CanAutoLogon() ? TRUE : FALSE;
     return S_OK;
 }
 
@@ -290,7 +338,7 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
 
     PWSTR pwzPassword = nullptr;
     BYTE recordId[usbkey::kRecordIdBytes] = {};
-    HRESULT hrKey = usbkey::UnlockPassword(_pszUserSid, &pwzPassword, recordId);
+    HRESULT hrKey = _CheckKey(recordId, &pwzPassword);
     _SetStatus(StatusMessage(hrKey));
     if (FAILED(hrKey))
     {
@@ -414,11 +462,20 @@ HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
     bool fSubmitted = _fRecordSubmitted;
     _fRecordSubmitted = false;
 
+    if (fSubmitted && ntsStatus != STATUS_SUCCESS)
+    {
+        // Whatever the reason, do not auto-submit again until the key is replugged.
+        _fSuppressAutoLogon = true;
+    }
+
     // A wrong password from the key: block this record so it is never sent
     // again. Without this, autologon would retry the stale password and the
-    // lockout policy would lock the account.
+    // lockout policy would lock the account. The in-memory block covers a
+    // failed registry write.
     if (fSubmitted && ntsStatus == STATUS_LOGON_FAILURE && _pszUserSid)
     {
+        _fMemBlocked = true;
+        CopyMemory(_rgbMemBlockedId, _rgbSubmittedRecordId, sizeof(_rgbMemBlockedId));
         usbkey::BlockRecord(_pszUserSid, _rgbSubmittedRecordId);
         SecureZeroMemory(_rgbSubmittedRecordId, sizeof(_rgbSubmittedRecordId));
         PCWSTR pszMessage = StatusMessage(usbkey::E_USBKEY_BLOCKED);
