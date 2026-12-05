@@ -1,251 +1,428 @@
-﻿#include <windows.h>
-#include <tchar.h>
-#include <stdio.h>      
-#include <conio.h>      
-#include <strsafe.h>    
-#include <Shlwapi.h>    
-#include <Wincrypt.h>   
-#include <winioctl.h>
-#include <vector>
+﻿// USB Key Provisioning Tool
+//
+// Enrolls a user for the USB key credential provider: writes a random token
+// to the chosen USB stick and stores the user's password, encrypted with a
+// key bound to that token, the stick's hardware serial and the user's SID,
+// as LSA private data on this machine. See shared/UsbKey.h.
+//
+// Must run elevated (the manifest asks for it): writing LSA private data
+// needs administrator rights.
 
-#pragma comment(lib, "Shlwapi.lib")
-#pragma comment(lib, "Crypt32.lib")
+#include <windows.h>
+#include <sddl.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <strsafe.h>
 
-#define AUTH_KEY_FILENAME L"winlogin.key"
+#include "../../shared/UsbKey.h"
 
-struct UsbDriveInfo {
-    TCHAR Letter;
-    TCHAR Path[4];
-};
-
-bool SelectRemovableDrive(TCHAR* pszSelectedDrivePath)
+namespace
 {
-    TCHAR szDriveStrings[MAX_PATH * 4];
-    std::vector<UsbDriveInfo> drives;
+    constexpr int kMaxPasswordTries = 3;
 
-    if (GetLogicalDriveStrings(ARRAYSIZE(szDriveStrings) - 1, szDriveStrings) == 0)
+    // Reads one line from stdin without the newline. Returns false on EOF.
+    bool ReadLine(_Out_writes_(cch) PWSTR psz, size_t cch)
     {
-        _tprintf(L"ERROR: Could not list drives.\n");
-        return false;
-    }
-
-    TCHAR* pDrive = szDriveStrings;
-    while (*pDrive)
-    {
-        if (GetDriveType(pDrive) == DRIVE_REMOVABLE)
+        if (!fgetws(psz, static_cast<int>(cch), stdin))
         {
-            UsbDriveInfo info;
-            info.Letter = pDrive[0];
-            StringCchCopy(info.Path, 4, pDrive);
-            drives.push_back(info);
+            psz[0] = L'\0';
+            return false;
         }
-        pDrive += _tcslen(pDrive) + 1;
-    }
-
-    if (drives.empty())
-    {
-        _tprintf(L"ERROR: No removable USB drive found. Please insert a USB drive and try again.\n");
-        return false;
-    }
-
-    _tprintf(L"\nFound USB Drives:\n");
-    _tprintf(L"----------------------\n");
-    for (size_t i = 0; i < drives.size(); ++i)
-    {
-        _tprintf(L" [%d] Drive %s\n", (int)i + 1, drives[i].Path);
-    }
-    _tprintf(L"----------------------\n");
-
-    int selection = 0;
-    while (true)
-    {
-        _tprintf(L"\nEnter the number of the drive you want to use: ");
-
-        if (wscanf_s(L"%d", &selection) == 1)
+        size_t len = wcslen(psz);
+        if (len > 0 && psz[len - 1] == L'\n')
         {
-            if (selection > 0 && selection <= (int)drives.size())
-            {
-                StringCchCopy(pszSelectedDrivePath, MAX_PATH, drives[selection - 1].Path);
-
-                while ((getchar()) != '\n');
-                return true;
-            }
-        }
-
-        while ((getchar()) != '\n');
-        _tprintf(L"Invalid selection. Please try again.\n");
-    }
-}
-
-HRESULT GetPasswordSecurely(_Out_writes_(cchPassword) TCHAR* pszPassword, DWORD cchPassword)
-{
-    HANDLE hConsole = GetStdHandle(STD_INPUT_HANDLE);
-    if (hConsole == INVALID_HANDLE_VALUE)
-    {
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
-
-    DWORD dwOldMode;
-    if (!GetConsoleMode(hConsole, &dwOldMode))
-    {
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
-
-    DWORD dwNewMode = dwOldMode & ~ENABLE_ECHO_INPUT;
-    if (!SetConsoleMode(hConsole, dwNewMode))
-    {
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
-
-    DWORD dwCharsRead = 0;
-    if (!ReadConsole(hConsole, pszPassword, cchPassword - 1, &dwCharsRead, NULL))
-    {
-        SetConsoleMode(hConsole, dwOldMode);
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
-
-    if (dwCharsRead >= 2 && pszPassword[dwCharsRead - 2] == L'\r' && pszPassword[dwCharsRead - 1] == L'\n')
-    {
-        pszPassword[dwCharsRead - 2] = L'\0';
-    }
-    else
-    {
-        pszPassword[dwCharsRead] = L'\0';
-    }
-
-    SetConsoleMode(hConsole, dwOldMode);
-    _tprintf(L"\n");
-    return S_OK;
-}
-
-
-int _tmain(int argc, _TCHAR* argv[])
-{
-    TCHAR szDrivePath[MAX_PATH];
-    TCHAR szPassword[MAX_PATH];
-    TCHAR szPasswordConfirm[MAX_PATH];
-    TCHAR szKeyFilePath[MAX_PATH];
-    HANDLE hFile = INVALID_HANDLE_VALUE;
-    DATA_BLOB dataIn, dataOut;
-
-    ZeroMemory(szPassword, sizeof(szPassword));
-    ZeroMemory(szPasswordConfirm, sizeof(szPasswordConfirm));
-
-    _tprintf(L"USB Key Provisioning Tool\n");
-    _tprintf(L"------------------------\n");
-
-    _tprintf(L"Please insert the USB drive and press ENTER to search...");
-    _getch();
-
-    if (!SelectRemovableDrive(szDrivePath))
-    {
-        _tprintf(L"Exiting application. (Press ENTER)");
-        _getch();
-        return -1;
-    }
-
-    _tprintf(L"\nSelected Drive: %s\n", szDrivePath);
-
-    while (true)
-    {
-        _tprintf(L"Please enter your Windows password (will not be displayed): ");
-        if (FAILED(GetPasswordSecurely(szPassword, ARRAYSIZE(szPassword))))
-        {
-            _tprintf(L"ERROR: Failed to read password.\n");
-            return -1;
-        }
-
-        _tprintf(L"Please confirm your password: ");
-        if (FAILED(GetPasswordSecurely(szPasswordConfirm, ARRAYSIZE(szPasswordConfirm))))
-        {
-            _tprintf(L"ERROR: Failed to read confirmation password.\n");
-            return -1;
-        }
-
-        if (wcscmp(szPassword, szPasswordConfirm) == 0)
-        {
-            if (wcslen(szPassword) > 0)
-            {
-                break;
-            }
-            else
-            {
-                _tprintf(L"ERROR: Password cannot be empty. Please try again.\n\n");
-            }
+            psz[--len] = L'\0';
         }
         else
         {
-            _tprintf(L"ERROR: Passwords do not match! Please try again.\n\n");
-            SecureZeroMemory(szPassword, sizeof(szPassword));
-            SecureZeroMemory(szPasswordConfirm, sizeof(szPasswordConfirm));
+            // Line longer than the buffer: drop the rest.
+            wint_t c;
+            while ((c = fgetwc(stdin)) != L'\n' && c != WEOF)
+            {
+            }
+        }
+        if (len > 0 && psz[len - 1] == L'\r')
+        {
+            psz[--len] = L'\0';
+        }
+        return true;
+    }
+
+    void WaitForEnter()
+    {
+        wprintf(L"\nPress ENTER to exit...");
+        WCHAR sz[8];
+        ReadLine(sz, ARRAYSIZE(sz));
+    }
+
+    bool IsElevated()
+    {
+        HANDLE hToken = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+        {
+            return false;
+        }
+        TOKEN_ELEVATION elevation = {};
+        DWORD cb = 0;
+        BOOL ok = GetTokenInformation(hToken, TokenElevation, &elevation, sizeof(elevation), &cb);
+        CloseHandle(hToken);
+        return ok && elevation.TokenIsElevated;
+    }
+
+    // Reads a password with echo off. Rejects input longer than the buffer
+    // instead of letting the rest spill into the next prompt.
+    HRESULT ReadPassword(_Out_writes_(cch) PWSTR psz, DWORD cch)
+    {
+        psz[0] = L'\0';
+        HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD dwOldMode = 0;
+        if (hIn == INVALID_HANDLE_VALUE || !GetConsoleMode(hIn, &dwOldMode))
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+        if (!SetConsoleMode(hIn, (dwOldMode & ~ENABLE_ECHO_INPUT) | ENABLE_LINE_INPUT))
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        HRESULT hr = S_OK;
+        DWORD dwRead = 0;
+        if (!ReadConsoleW(hIn, psz, cch - 1, &dwRead, nullptr))
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+            dwRead = 0;
+        }
+        psz[dwRead] = L'\0';
+
+        bool fComplete = dwRead > 0 && psz[dwRead - 1] == L'\n';
+        if (SUCCEEDED(hr) && !fComplete)
+        {
+            // Too long: drain the rest of the line and fail.
+            WCHAR szDrain[64];
+            DWORD dwDrain = 0;
+            while (ReadConsoleW(hIn, szDrain, ARRAYSIZE(szDrain), &dwDrain, nullptr) && dwDrain > 0 &&
+                   szDrain[dwDrain - 1] != L'\n')
+            {
+            }
+            SecureZeroMemory(szDrain, sizeof(szDrain));
+            SecureZeroMemory(psz, cch * sizeof(WCHAR));
+            hr = HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        }
+        else if (SUCCEEDED(hr))
+        {
+            size_t len = dwRead;
+            while (len > 0 && (psz[len - 1] == L'\n' || psz[len - 1] == L'\r'))
+            {
+                psz[--len] = L'\0';
+            }
+        }
+
+        SetConsoleMode(hIn, dwOldMode);
+        wprintf(L"\n");
+        return hr;
+    }
+
+    bool SelectUsbDrive(_Out_ usbkey::UsbDrive* pDrive)
+    {
+        usbkey::UsbDrive drives[26];
+        DWORD cDrives = usbkey::EnumerateUsbDrives(drives, ARRAYSIZE(drives));
+        if (cDrives == 0)
+        {
+            wprintf(L"ERROR: No USB drive found. Insert the USB stick and try again.\n");
+            return false;
+        }
+
+        wprintf(L"\nUSB drives:\n");
+        for (DWORD i = 0; i < cDrives; i++)
+        {
+            wprintf(L" [%lu] %s  serial: %s\n", i + 1, drives[i].szRoot,
+                    drives[i].szSerial[0] ? drives[i].szSerial : L"(none)");
+        }
+
+        for (;;)
+        {
+            wprintf(L"Drive number (empty to cancel): ");
+            WCHAR szLine[16];
+            if (!ReadLine(szLine, ARRAYSIZE(szLine)) || szLine[0] == L'\0')
+            {
+                return false;
+            }
+            unsigned long n = wcstoul(szLine, nullptr, 10);
+            if (n >= 1 && n <= cDrives)
+            {
+                *pDrive = drives[n - 1];
+                if (pDrive->szSerial[0] == L'\0')
+                {
+                    wprintf(L"ERROR: This stick reports no hardware serial number, so the key\n"
+                            L"cannot be bound to it. Use another USB stick.\n");
+                    return false;
+                }
+                return true;
+            }
+            wprintf(L"Invalid selection.\n");
         }
     }
 
-    _tprintf(L"Password received and verified (length: %d characters).\n", (int)wcslen(szPassword));
-
-    _tprintf(L"Encrypting password...\n");
-
-    dataIn.pbData = (BYTE*)szPassword;
-    dataIn.cbData = (wcslen(szPassword) + 1) * sizeof(TCHAR);
-
-    if (!CryptProtectData(
-        &dataIn,
-        L"Credential Provider USB Key",
-        NULL,
-        NULL,
-        NULL,
-        CRYPTPROTECT_LOCAL_MACHINE,
-        &dataOut
-    ))
+    // Asks for a user name (default: the user running the tool) and
+    // resolves it to a SID string.
+    bool SelectUser(_Out_writes_(cchUser) PWSTR pszUser, DWORD cchUser,
+                    _Out_writes_(cchSid) PWSTR pszSid, DWORD cchSid)
     {
-        _tprintf(L"ERROR: Failed to encrypt password. Error code: %d\n", GetLastError());
+        WCHAR szDefault[256] = {};
+        DWORD cchDefault = ARRAYSIZE(szDefault);
+        if (!GetUserNameW(szDefault, &cchDefault))
+        {
+            szDefault[0] = L'\0';
+        }
+
+        wprintf(L"\nWindows user name [%s]: ", szDefault);
+        if (!ReadLine(pszUser, cchUser))
+        {
+            return false;
+        }
+        if (pszUser[0] == L'\0')
+        {
+            StringCchCopyW(pszUser, cchUser, szDefault);
+        }
+
+        BYTE sidBuf[SECURITY_MAX_SID_SIZE];
+        DWORD cbSid = sizeof(sidBuf);
+        WCHAR szDomain[256];
+        DWORD cchDomain = ARRAYSIZE(szDomain);
+        SID_NAME_USE use;
+        if (!LookupAccountNameW(nullptr, pszUser, sidBuf, &cbSid, szDomain, &cchDomain, &use))
+        {
+            wprintf(L"ERROR: User '%s' not found (error %lu).\n", pszUser, GetLastError());
+            return false;
+        }
+        if (use != SidTypeUser)
+        {
+            wprintf(L"ERROR: '%s' is not a user account.\n", pszUser);
+            return false;
+        }
+
+        PWSTR pszSidString = nullptr;
+        if (!ConvertSidToStringSidW(sidBuf, &pszSidString))
+        {
+            wprintf(L"ERROR: Could not convert SID (error %lu).\n", GetLastError());
+            return false;
+        }
+        HRESULT hr = StringCchCopyW(pszSid, cchSid, pszSidString);
+        LocalFree(pszSidString);
+        if (FAILED(hr))
+        {
+            return false;
+        }
+        wprintf(L"User: %s\\%s  SID: %s\n", szDomain, pszUser, pszSid);
+        return true;
+    }
+
+    // Checks the password with Windows before it is stored, so a typo never
+    // ends up on the key (a wrong key plus autologon could lock the account).
+    // Returns S_OK, S_FALSE (wrong password) or a failure the user may override.
+    HRESULT VerifyPassword(PCWSTR pszUser, PCWSTR pszPassword)
+    {
+        HANDLE hToken = nullptr;
+        if (LogonUserW(pszUser, L".", pszPassword, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &hToken))
+        {
+            CloseHandle(hToken);
+            return S_OK;
+        }
+        DWORD dw = GetLastError();
+        return (dw == ERROR_LOGON_FAILURE) ? S_FALSE : HRESULT_FROM_WIN32(dw);
+    }
+
+    bool AskYesNo(PCWSTR pszQuestion)
+    {
+        wprintf(L"%s [y/N]: ", pszQuestion);
+        WCHAR sz[8];
+        return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y');
+    }
+
+    // Reads and confirms the password, then checks it with Windows.
+    bool GetVerifiedPassword(PCWSTR pszUser, _Out_writes_(cch) PWSTR pszPassword, DWORD cch)
+    {
+        WCHAR szConfirm[usbkey::kMaxPasswordChars + 2];
+        bool fOk = false;
+
+        for (int attempt = 0; attempt < kMaxPasswordTries && !fOk; attempt++)
+        {
+            wprintf(L"\nPassword of '%s' (not shown): ", pszUser);
+            if (FAILED(ReadPassword(pszPassword, cch)))
+            {
+                wprintf(L"ERROR: Could not read the password (max %lu characters).\n", usbkey::kMaxPasswordChars);
+                continue;
+            }
+            wprintf(L"Confirm password: ");
+            if (FAILED(ReadPassword(szConfirm, ARRAYSIZE(szConfirm))))
+            {
+                wprintf(L"ERROR: Could not read the password.\n");
+                continue;
+            }
+            if (wcscmp(pszPassword, szConfirm) != 0)
+            {
+                wprintf(L"ERROR: Passwords do not match.\n");
+                continue;
+            }
+            if (pszPassword[0] == L'\0')
+            {
+                wprintf(L"ERROR: Password cannot be empty.\n");
+                continue;
+            }
+
+            HRESULT hr = VerifyPassword(pszUser, pszPassword);
+            if (hr == S_OK)
+            {
+                wprintf(L"Password verified with Windows.\n");
+                fOk = true;
+            }
+            else if (hr == S_FALSE)
+            {
+                // Each wrong try counts toward the lockout threshold, so keep it short.
+                wprintf(L"ERROR: Windows rejected this password.\n");
+            }
+            else
+            {
+                wprintf(L"WARNING: Could not verify the password with Windows (0x%08lX).\n", static_cast<unsigned long>(hr));
+                fOk = AskYesNo(L"Store it without verification?");
+            }
+        }
+
+        SecureZeroMemory(szConfirm, sizeof(szConfirm));
+        if (!fOk)
+        {
+            SecureZeroMemory(pszPassword, cch * sizeof(WCHAR));
+        }
+        return fOk;
+    }
+
+    int Enroll()
+    {
+        usbkey::UsbDrive drive;
+        if (!SelectUsbDrive(&drive))
+        {
+            return 1;
+        }
+
+        WCHAR szUser[256];
+        WCHAR szSid[usbkey::kMaxSidChars];
+        if (!SelectUser(szUser, ARRAYSIZE(szUser), szSid, ARRAYSIZE(szSid)))
+        {
+            return 1;
+        }
+
+        WCHAR szPassword[usbkey::kMaxPasswordChars + 2];
+        if (!GetVerifiedPassword(szUser, szPassword, ARRAYSIZE(szPassword)))
+        {
+            wprintf(L"Nothing was changed.\n");
+            return 1;
+        }
+
+        usbkey::KeyFile key;
+        HRESULT hr = usbkey::NewKey(szSid, &key);
+        if (SUCCEEDED(hr))
+        {
+            // Temp file first, then the LSA record, then rename: a failure
+            // in between leaves the previous key and record working.
+            hr = usbkey::WriteKeyFileTemp(drive.szRoot, key);
+            if (FAILED(hr))
+            {
+                wprintf(L"ERROR: Could not write to %s (0x%08lX).\n", drive.szRoot, static_cast<unsigned long>(hr));
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            hr = usbkey::StoreRecord(key, drive.szSerial, szPassword);
+            if (FAILED(hr))
+            {
+                usbkey::DiscardKeyFileTemp(drive.szRoot);
+                wprintf(L"ERROR: Could not store the record on this PC (0x%08lX).\n", static_cast<unsigned long>(hr));
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            hr = usbkey::CommitKeyFile(drive.szRoot);
+            if (FAILED(hr))
+            {
+                wprintf(L"ERROR: The record is stored but the key file could not be finalized (0x%08lX).\n"
+                        L"Run the tool again before using the key.\n", static_cast<unsigned long>(hr));
+            }
+        }
+
         SecureZeroMemory(szPassword, sizeof(szPassword));
-        SecureZeroMemory(szPasswordConfirm, sizeof(szPasswordConfirm));
-        return -1;
+        SecureZeroMemory(&key, sizeof(key));
+
+        if (FAILED(hr))
+        {
+            return 1;
+        }
+
+        // Read back through the same path the credential provider uses.
+        hr = usbkey::CheckKey(szSid);
+        if (FAILED(hr))
+        {
+            wprintf(L"ERROR: Self-test failed (0x%08lX). Do not rely on this key.\n", static_cast<unsigned long>(hr));
+            return 1;
+        }
+
+        wprintf(L"\nSUCCESS. The key on %s now unlocks '%s' on this PC.\n"
+                L"Any older key for this user stops working.\n", drive.szRoot, szUser);
+        return 0;
     }
 
-    SecureZeroMemory(szPassword, sizeof(szPassword));
-    SecureZeroMemory(szPasswordConfirm, sizeof(szPasswordConfirm));
-
-    _tprintf(L"Password successfully encrypted (Encrypted size: %d bytes).\n", dataOut.cbData);
-
-    PathCombine(szKeyFilePath, szDrivePath, AUTH_KEY_FILENAME);
-    _tprintf(L"Writing to file '%s'...\n", szKeyFilePath);
-
-    hFile = CreateFile(
-        szKeyFilePath,
-        GENERIC_WRITE,
-        0,
-        NULL,
-        CREATE_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        NULL
-    );
-
-    if (hFile == INVALID_HANDLE_VALUE)
+    int Remove()
     {
-        _tprintf(L"ERROR: Could not create key file. Error code: %d\n", GetLastError());
-        LocalFree(dataOut.pbData);
-        return -1;
+        WCHAR szUser[256];
+        WCHAR szSid[usbkey::kMaxSidChars];
+        if (!SelectUser(szUser, ARRAYSIZE(szUser), szSid, ARRAYSIZE(szSid)))
+        {
+            return 1;
+        }
+        if (!AskYesNo(L"Remove the USB key login for this user?"))
+        {
+            return 1;
+        }
+        HRESULT hr = usbkey::DeleteRecord(szSid);
+        if (FAILED(hr))
+        {
+            wprintf(L"ERROR: Could not remove the record (0x%08lX).\n", static_cast<unsigned long>(hr));
+            return 1;
+        }
+        wprintf(L"Removed. The USB key no longer works for '%s'.\n", szUser);
+        return 0;
     }
+}
 
-    DWORD dwBytesWritten = 0;
-    if (!WriteFile(hFile, dataOut.pbData, dataOut.cbData, &dwBytesWritten, NULL) || dwBytesWritten != dataOut.cbData)
+int wmain()
+{
+    wprintf(L"USB Key Provisioning Tool\n");
+    wprintf(L"-------------------------\n");
+
+    if (!IsElevated())
     {
-        _tprintf(L"ERROR: Failed to write to key file. Error code: %d\n", GetLastError());
-        CloseHandle(hFile);
-        LocalFree(dataOut.pbData);
-        return -1;
+        wprintf(L"ERROR: Run this tool as administrator.\n");
+        WaitForEnter();
+        return 1;
     }
 
-    CloseHandle(hFile);
-    LocalFree(dataOut.pbData);
+    wprintf(L" [1] Create / replace a USB key\n");
+    wprintf(L" [2] Remove USB key login for a user\n");
+    wprintf(L"Choice: ");
 
-    _tprintf(L"\n------------------------\n");
-    _tprintf(L"SUCCESS!\n");
-    _tprintf(L"Your key has been successfully written to the USB drive.\n");
-    _tprintf(L"Press any key to exit...");
-    _getch();
+    WCHAR szChoice[8];
+    int rc = 1;
+    if (ReadLine(szChoice, ARRAYSIZE(szChoice)))
+    {
+        if (szChoice[0] == L'1')
+        {
+            rc = Enroll();
+        }
+        else if (szChoice[0] == L'2')
+        {
+            rc = Remove();
+        }
+    }
 
-    return 0;
+    WaitForEnter();
+    return rc;
 }

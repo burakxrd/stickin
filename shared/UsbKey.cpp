@@ -1,0 +1,844 @@
+// See UsbKey.h for the design.
+
+#include "UsbKey.h"
+
+#include <winioctl.h>
+#include <bcrypt.h>
+#include <ntsecapi.h>
+#include <objbase.h>
+#include <strsafe.h>
+#include <stddef.h>
+
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "ole32.lib")
+
+namespace usbkey
+{
+namespace
+{
+    constexpr BYTE  kKeyMagic[4]    = { 'U', 'C', 'P', 'K' };
+    constexpr BYTE  kRecordMagic[4] = { 'U', 'C', 'P', 'R' };
+    constexpr BYTE  kVersion        = 2;
+    constexpr DWORD kNonceBytes     = 12;
+    constexpr DWORD kTagBytes       = 16;
+    constexpr DWORD kAesKeyBytes    = 32;
+    constexpr DWORD kMaxKeyFileBytes = 1024;
+    constexpr wchar_t kTempSuffix[] = L".tmp";
+    constexpr wchar_t kKdfLabel[]   = L"UsbCredProv v2";
+    constexpr wchar_t kSecretPrefix[] = L"L$UsbCredProv_";
+    constexpr wchar_t kBlockedKey[] = L"SOFTWARE\\UsbCredProv\\Blocked";
+
+    // Record layout (little endian):
+    //   0  magic[4]
+    //   4  version
+    //   5  reserved (0), keeps the record an even number of bytes for LSA
+    //   6  recordId[16]
+    //  22  nonce[12]
+    //  34  tag[16]
+    //  50  ctLen (DWORD)
+    //  54  ciphertext[ctLen]  (UTF-16 password, no terminator)
+    constexpr DWORD kOffVersion  = 4;
+    constexpr DWORD kOffRecordId = 6;
+    constexpr DWORD kOffNonce    = kOffRecordId + kRecordIdBytes;
+    constexpr DWORD kOffTag      = kOffNonce + kNonceBytes;
+    constexpr DWORD kOffCtLen    = kOffTag + kTagBytes;
+    constexpr DWORD kHeaderBytes = kOffCtLen + sizeof(DWORD);
+    constexpr DWORD kMaxCtBytes  = kMaxPasswordChars * sizeof(WCHAR);
+    constexpr DWORD kMaxRecordBytes = kHeaderBytes + kMaxCtBytes;
+
+    // Additional authenticated data: header without the tag, then the SID.
+    constexpr DWORD kAadHeaderBytes = kHeaderBytes - kTagBytes;
+    constexpr DWORD kMaxAadBytes = kAadHeaderBytes + kMaxSidChars * sizeof(WCHAR);
+
+    HRESULT HrFromNt(NTSTATUS st)
+    {
+        return BCRYPT_SUCCESS(st) ? S_OK : HRESULT_FROM_NT(st);
+    }
+
+    HRESULT HrFromLsa(NTSTATUS st)
+    {
+        return HRESULT_FROM_WIN32(LsaNtStatusToWinError(st));
+    }
+
+    HRESULT HrLastError()
+    {
+        DWORD dw = GetLastError();
+        return dw ? HRESULT_FROM_WIN32(dw) : E_FAIL;
+    }
+
+    // Suppresses "insert a disk" dialogs while touching removable media.
+    class ErrorModeScope
+    {
+    public:
+        ErrorModeScope() { SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &_old); }
+        ~ErrorModeScope() { SetThreadErrorMode(_old, nullptr); }
+    private:
+        DWORD _old = 0;
+    };
+
+    HRESULT BuildPath(PCWSTR pszRoot, PCWSTR pszSuffix, PWSTR pszPath, size_t cchPath)
+    {
+        HRESULT hr = StringCchPrintfW(pszPath, cchPath, L"%s%s%s", pszRoot, kKeyFileName, pszSuffix);
+        return hr;
+    }
+
+    bool KeyFileExists(PCWSTR pszRoot)
+    {
+        WCHAR szPath[MAX_PATH];
+        if (FAILED(BuildPath(pszRoot, L"", szPath, ARRAYSIZE(szPath))))
+        {
+            return false;
+        }
+        DWORD attrs = GetFileAttributesW(szPath);
+        return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+    }
+
+    // Queries the bus type and hardware serial of the device behind a drive letter.
+    HRESULT QueryStorage(PCWSTR pszRoot, STORAGE_BUS_TYPE* pBus, PWSTR pszSerial, DWORD cchSerial)
+    {
+        if (cchSerial == 0)
+        {
+            return E_INVALIDARG;
+        }
+        *pBus = BusTypeUnknown;
+        pszSerial[0] = L'\0';
+
+        WCHAR szDevice[] = L"\\\\.\\?:";
+        szDevice[4] = pszRoot[0];
+
+        // Zero access: allowed for non-admins, no media access needed.
+        HANDLE h = CreateFileW(szDevice, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+        {
+            return HrLastError();
+        }
+
+        STORAGE_PROPERTY_QUERY query = {};
+        query.PropertyId = StorageDeviceProperty;
+        query.QueryType = PropertyStandardQuery;
+
+        BYTE buf[1024] = {};
+        DWORD cbReturned = 0;
+        // sizeof(buf) - 1 keeps a terminating zero after any returned string.
+        BOOL ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query),
+                                  buf, sizeof(buf) - 1, &cbReturned, nullptr);
+        HRESULT hr = ok ? S_OK : HrLastError();
+        CloseHandle(h);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        if (cbReturned < offsetof(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties))
+        {
+            return E_FAIL;
+        }
+
+        const STORAGE_DEVICE_DESCRIPTOR* pDesc = reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR*>(buf);
+        *pBus = pDesc->BusType;
+
+        DWORD off = pDesc->SerialNumberOffset;
+        if (off != 0 && off < cbReturned)
+        {
+            const char* psz = reinterpret_cast<const char*>(buf + off);
+            // Trim spaces; keep printable ASCII only.
+            while (*psz == ' ')
+            {
+                psz++;
+            }
+            DWORD cch = 0;
+            for (; *psz && cch + 1 < cchSerial; psz++)
+            {
+                char c = *psz;
+                if (c > ' ' && c < 0x7f)
+                {
+                    pszSerial[cch++] = static_cast<WCHAR>((c >= 'a' && c <= 'z') ? c - 'a' + 'A' : c);
+                }
+                else if (c == ' ')
+                {
+                    pszSerial[cch++] = L' ';
+                }
+            }
+            while (cch > 0 && pszSerial[cch - 1] == L' ')
+            {
+                cch--;
+            }
+            pszSerial[cch] = L'\0';
+
+            // A serial of only zeros is a placeholder some bridges report.
+            bool allZero = true;
+            for (DWORD i = 0; i < cch; i++)
+            {
+                if (pszSerial[i] != L'0')
+                {
+                    allZero = false;
+                    break;
+                }
+            }
+            if (allZero)
+            {
+                pszSerial[0] = L'\0';
+            }
+        }
+        return S_OK;
+    }
+
+    bool IsUsbDrive(PCWSTR pszRoot, PWSTR pszSerial, DWORD cchSerial)
+    {
+        UINT type = GetDriveTypeW(pszRoot);
+        if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED)
+        {
+            return false;
+        }
+        STORAGE_BUS_TYPE bus;
+        HRESULT hr = QueryStorage(pszRoot, &bus, pszSerial, cchSerial);
+        if (type == DRIVE_REMOVABLE)
+        {
+            return true; // serial may be empty if the query failed
+        }
+        return SUCCEEDED(hr) && bus == BusTypeUsb;
+    }
+
+    HRESULT HmacSha256(const BYTE* pKey, DWORD cbKey, const BYTE* const* ppParts, const DWORD* pcbParts, DWORD cParts, BYTE out[32])
+    {
+        BCRYPT_ALG_HANDLE hAlg = nullptr;
+        BCRYPT_HASH_HANDLE hHash = nullptr;
+        HRESULT hr = HrFromNt(BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG));
+        if (SUCCEEDED(hr))
+        {
+            hr = HrFromNt(BCryptCreateHash(hAlg, &hHash, nullptr, 0, const_cast<PUCHAR>(pKey), cbKey, 0));
+        }
+        for (DWORD i = 0; SUCCEEDED(hr) && i < cParts; i++)
+        {
+            hr = HrFromNt(BCryptHashData(hHash, const_cast<PUCHAR>(ppParts[i]), pcbParts[i], 0));
+        }
+        if (SUCCEEDED(hr))
+        {
+            hr = HrFromNt(BCryptFinishHash(hHash, out, 32, 0));
+        }
+        if (hHash)
+        {
+            BCryptDestroyHash(hHash);
+        }
+        if (hAlg)
+        {
+            BCryptCloseAlgorithmProvider(hAlg, 0);
+        }
+        return hr;
+    }
+
+    HRESULT DeriveKey(const KeyFile& key, PCWSTR pszSerial, BYTE out[kAesKeyBytes])
+    {
+        const BYTE* parts[] =
+        {
+            reinterpret_cast<const BYTE*>(kKdfLabel),
+            reinterpret_cast<const BYTE*>(pszSerial),
+            reinterpret_cast<const BYTE*>(key.szSid),
+        };
+        // Include each terminator so "AB"+"C" and "A"+"BC" differ.
+        const DWORD cbParts[] =
+        {
+            static_cast<DWORD>((wcslen(kKdfLabel) + 1) * sizeof(WCHAR)),
+            static_cast<DWORD>((wcslen(pszSerial) + 1) * sizeof(WCHAR)),
+            static_cast<DWORD>((wcslen(key.szSid) + 1) * sizeof(WCHAR)),
+        };
+        return HmacSha256(key.token, kTokenBytes, parts, cbParts, ARRAYSIZE(parts), out);
+    }
+
+    HRESULT AesGcm(bool fEncrypt, const BYTE key[kAesKeyBytes], const BYTE* pNonce,
+                   const BYTE* pAad, DWORD cbAad, const BYTE* pIn, DWORD cbIn, BYTE* pOut, BYTE* pTag)
+    {
+        BCRYPT_ALG_HANDLE hAlg = nullptr;
+        BCRYPT_KEY_HANDLE hKey = nullptr;
+        HRESULT hr = HrFromNt(BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_AES_ALGORITHM, nullptr, 0));
+        if (SUCCEEDED(hr))
+        {
+            hr = HrFromNt(BCryptSetProperty(hAlg, BCRYPT_CHAINING_MODE,
+                                            reinterpret_cast<PUCHAR>(const_cast<LPWSTR>(BCRYPT_CHAIN_MODE_GCM)),
+                                            sizeof(BCRYPT_CHAIN_MODE_GCM), 0));
+        }
+        if (SUCCEEDED(hr))
+        {
+            hr = HrFromNt(BCryptGenerateSymmetricKey(hAlg, &hKey, nullptr, 0, const_cast<PUCHAR>(key), kAesKeyBytes, 0));
+        }
+        if (SUCCEEDED(hr))
+        {
+            BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
+            BCRYPT_INIT_AUTH_MODE_INFO(info);
+            info.pbNonce = const_cast<PUCHAR>(pNonce);
+            info.cbNonce = kNonceBytes;
+            info.pbAuthData = const_cast<PUCHAR>(pAad);
+            info.cbAuthData = cbAad;
+            info.pbTag = pTag;
+            info.cbTag = kTagBytes;
+
+            ULONG cbResult = 0;
+            NTSTATUS st = fEncrypt
+                ? BCryptEncrypt(hKey, const_cast<PUCHAR>(pIn), cbIn, &info, nullptr, 0, pOut, cbIn, &cbResult, 0)
+                : BCryptDecrypt(hKey, const_cast<PUCHAR>(pIn), cbIn, &info, nullptr, 0, pOut, cbIn, &cbResult, 0);
+            if (!BCRYPT_SUCCESS(st))
+            {
+                // On decrypt, a tag mismatch means wrong stick / copied key / replaced record.
+                hr = fEncrypt ? HrFromNt(st) : E_USBKEY_MISMATCH;
+            }
+            else if (cbResult != cbIn)
+            {
+                hr = E_FAIL;
+            }
+        }
+        if (hKey)
+        {
+            BCryptDestroyKey(hKey);
+        }
+        if (hAlg)
+        {
+            BCryptCloseAlgorithmProvider(hAlg, 0);
+        }
+        return hr;
+    }
+
+    // Header (without the tag) followed by the SID, authenticated by GCM.
+    HRESULT BuildAad(const BYTE* pRecord, PCWSTR pszSid, BYTE* pAad, DWORD cbAadMax, DWORD* pcbAad)
+    {
+        size_t cbSid = wcslen(pszSid) * sizeof(WCHAR);
+        if (kAadHeaderBytes + cbSid > cbAadMax)
+        {
+            return E_INVALIDARG;
+        }
+        CopyMemory(pAad, pRecord, kOffTag);
+        CopyMemory(pAad + kOffTag, pRecord + kOffCtLen, sizeof(DWORD));
+        CopyMemory(pAad + kAadHeaderBytes, pszSid, cbSid);
+        *pcbAad = static_cast<DWORD>(kAadHeaderBytes + cbSid);
+        return S_OK;
+    }
+
+    HRESULT SecretName(PCWSTR pszSid, PWSTR pszName, size_t cchName, LSA_UNICODE_STRING* pus)
+    {
+        HRESULT hr = StringCchPrintfW(pszName, cchName, L"%s%s", kSecretPrefix, pszSid);
+        if (SUCCEEDED(hr))
+        {
+            pus->Buffer = pszName;
+            pus->Length = static_cast<USHORT>(wcslen(pszName) * sizeof(WCHAR));
+            pus->MaximumLength = pus->Length + sizeof(WCHAR);
+        }
+        return hr;
+    }
+
+    HRESULT OpenPolicy(ACCESS_MASK access, LSA_HANDLE* phPolicy)
+    {
+        LSA_OBJECT_ATTRIBUTES oa = {};
+        return HrFromLsa(LsaOpenPolicy(nullptr, &oa, access, phPolicy));
+    }
+
+    HRESULT WriteSecret(PCWSTR pszSid, const BYTE* pData, DWORD cbData)
+    {
+        WCHAR szName[ARRAYSIZE(kSecretPrefix) + kMaxSidChars];
+        LSA_UNICODE_STRING name;
+        HRESULT hr = SecretName(pszSid, szName, ARRAYSIZE(szName), &name);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        LSA_HANDLE hPolicy = nullptr;
+        hr = OpenPolicy(POLICY_CREATE_SECRET, &hPolicy);
+        if (SUCCEEDED(hr))
+        {
+            LSA_UNICODE_STRING data;
+            data.Buffer = reinterpret_cast<PWSTR>(const_cast<BYTE*>(pData));
+            data.Length = static_cast<USHORT>(cbData);
+            data.MaximumLength = static_cast<USHORT>(cbData);
+            // A null data pointer deletes the secret.
+            hr = HrFromLsa(LsaStorePrivateData(hPolicy, &name, pData ? &data : nullptr));
+            LsaClose(hPolicy);
+        }
+        return hr;
+    }
+
+    HRESULT LoadRecord(PCWSTR pszSid, BYTE* pRecord, DWORD cbMax, DWORD* pcbRecord)
+    {
+        *pcbRecord = 0;
+        WCHAR szName[ARRAYSIZE(kSecretPrefix) + kMaxSidChars];
+        LSA_UNICODE_STRING name;
+        HRESULT hr = SecretName(pszSid, szName, ARRAYSIZE(szName), &name);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        LSA_HANDLE hPolicy = nullptr;
+        hr = OpenPolicy(POLICY_GET_PRIVATE_INFORMATION, &hPolicy);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+        PLSA_UNICODE_STRING pData = nullptr;
+        NTSTATUS st = LsaRetrievePrivateData(hPolicy, &name, &pData);
+        LsaClose(hPolicy);
+        if (st != 0)
+        {
+            hr = HrFromLsa(st);
+            return (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) ? E_USBKEY_NOT_ENROLLED : hr;
+        }
+        if (pData == nullptr || pData->Length > cbMax)
+        {
+            hr = E_USBKEY_NOT_ENROLLED;
+        }
+        else
+        {
+            CopyMemory(pRecord, pData->Buffer, pData->Length);
+            *pcbRecord = pData->Length;
+        }
+        if (pData)
+        {
+            SecureZeroMemory(pData->Buffer, pData->Length);
+            LsaFreeMemory(pData);
+        }
+        return hr;
+    }
+
+    // Validates the layout and returns the ciphertext length.
+    HRESULT ParseRecord(const BYTE* pRecord, DWORD cbRecord, DWORD* pcbCt)
+    {
+        if (cbRecord < kHeaderBytes ||
+            memcmp(pRecord, kRecordMagic, sizeof(kRecordMagic)) != 0 ||
+            pRecord[kOffVersion] != kVersion)
+        {
+            return E_USBKEY_NOT_ENROLLED;
+        }
+        DWORD cbCt;
+        CopyMemory(&cbCt, pRecord + kOffCtLen, sizeof(cbCt));
+        if (cbCt == 0 || cbCt > kMaxCtBytes || (cbCt % sizeof(WCHAR)) != 0 || cbCt != cbRecord - kHeaderBytes)
+        {
+            return E_USBKEY_NOT_ENROLLED;
+        }
+        *pcbCt = cbCt;
+        return S_OK;
+    }
+
+    bool IsRecordBlocked(PCWSTR pszSid, const BYTE* pRecordId)
+    {
+        BYTE blocked[kRecordIdBytes];
+        DWORD cb = sizeof(blocked);
+        LSTATUS ls = RegGetValueW(HKEY_LOCAL_MACHINE, kBlockedKey, pszSid,
+                                  RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY, nullptr, blocked, &cb);
+        return ls == ERROR_SUCCESS && cb == kRecordIdBytes && memcmp(blocked, pRecordId, kRecordIdBytes) == 0;
+    }
+}
+
+DWORD EnumerateUsbDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
+{
+    ErrorModeScope errorMode;
+    DWORD cFound = 0;
+    DWORD mask = GetLogicalDrives();
+    for (int i = 0; i < 26 && cFound < cMax; i++)
+    {
+        if (!(mask & (1u << i)))
+        {
+            continue;
+        }
+        UsbDrive& d = pDrives[cFound];
+        d.szRoot[0] = static_cast<WCHAR>(L'A' + i);
+        d.szRoot[1] = L':';
+        d.szRoot[2] = L'\\';
+        d.szRoot[3] = L'\0';
+        if (IsUsbDrive(d.szRoot, d.szSerial, ARRAYSIZE(d.szSerial)))
+        {
+            cFound++;
+        }
+    }
+    return cFound;
+}
+
+HRESULT GetDriveSerial(_In_ PCWSTR pszRoot, _Out_writes_(cchSerial) PWSTR pszSerial, DWORD cchSerial)
+{
+    STORAGE_BUS_TYPE bus;
+    HRESULT hr = QueryStorage(pszRoot, &bus, pszSerial, cchSerial);
+    if (SUCCEEDED(hr) && pszSerial[0] == L'\0')
+    {
+        hr = E_USBKEY_NO_SERIAL;
+    }
+    return hr;
+}
+
+bool FindKeyDrive(_Out_ UsbDrive* pDrive)
+{
+    ErrorModeScope errorMode;
+    ZeroMemory(pDrive, sizeof(*pDrive));
+    DWORD mask = GetLogicalDrives();
+    for (int i = 0; i < 26; i++)
+    {
+        if (!(mask & (1u << i)))
+        {
+            continue;
+        }
+        WCHAR szRoot[4] = { static_cast<WCHAR>(L'A' + i), L':', L'\\', L'\0' };
+        UINT type = GetDriveTypeW(szRoot);
+        if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED)
+        {
+            continue;
+        }
+        // Cheap file check first; only then ask the device.
+        if (!KeyFileExists(szRoot))
+        {
+            continue;
+        }
+        WCHAR szSerial[kMaxSerialChars];
+        if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial)))
+        {
+            StringCchCopyW(pDrive->szRoot, ARRAYSIZE(pDrive->szRoot), szRoot);
+            StringCchCopyW(pDrive->szSerial, ARRAYSIZE(pDrive->szSerial), szSerial);
+            return true;
+        }
+    }
+    return false;
+}
+
+HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
+{
+    ZeroMemory(pKey, sizeof(*pKey));
+    ErrorModeScope errorMode;
+
+    WCHAR szPath[MAX_PATH];
+    HRESULT hr = BuildPath(pszRoot, L"", szPath, ARRAYSIZE(szPath));
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    HANDLE h = CreateFileW(szPath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        DWORD dw = GetLastError();
+        return (dw == ERROR_FILE_NOT_FOUND || dw == ERROR_PATH_NOT_FOUND || dw == ERROR_NOT_READY)
+            ? E_USBKEY_NO_DEVICE : HRESULT_FROM_WIN32(dw);
+    }
+
+    BYTE buf[kMaxKeyFileBytes];
+    LARGE_INTEGER size = {};
+    DWORD cbRead = 0;
+    if (!GetFileSizeEx(h, &size))
+    {
+        hr = HrLastError();
+    }
+    else if (size.QuadPart <= 0 || size.QuadPart > kMaxKeyFileBytes)
+    {
+        hr = E_USBKEY_BAD_FILE;
+    }
+    else if (!ReadFile(h, buf, static_cast<DWORD>(size.QuadPart), &cbRead, nullptr) || cbRead != size.QuadPart)
+    {
+        hr = E_USBKEY_BAD_FILE;
+    }
+    CloseHandle(h);
+
+    if (SUCCEEDED(hr))
+    {
+        // magic[4] version[1] sidChars[2] sid[sidChars*2] token[32]
+        const DWORD cbFixed = sizeof(kKeyMagic) + 1 + sizeof(WORD);
+        WORD cchSid = 0;
+        if (cbRead < cbFixed || memcmp(buf, kKeyMagic, sizeof(kKeyMagic)) != 0 || buf[4] != kVersion)
+        {
+            hr = E_USBKEY_BAD_FILE;
+        }
+        else
+        {
+            CopyMemory(&cchSid, buf + 5, sizeof(cchSid));
+            if (cchSid == 0 || cchSid >= kMaxSidChars ||
+                cbRead != cbFixed + cchSid * sizeof(WCHAR) + kTokenBytes)
+            {
+                hr = E_USBKEY_BAD_FILE;
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            CopyMemory(pKey->szSid, buf + cbFixed, cchSid * sizeof(WCHAR));
+            pKey->szSid[cchSid] = L'\0';
+            CopyMemory(pKey->token, buf + cbFixed + cchSid * sizeof(WCHAR), kTokenBytes);
+        }
+    }
+    SecureZeroMemory(buf, sizeof(buf));
+    if (FAILED(hr))
+    {
+        SecureZeroMemory(pKey, sizeof(*pKey));
+    }
+    return hr;
+}
+
+HRESULT WriteKeyFileTemp(_In_ PCWSTR pszRoot, _In_ const KeyFile& key)
+{
+    WCHAR szPath[MAX_PATH];
+    HRESULT hr = BuildPath(pszRoot, kTempSuffix, szPath, ARRAYSIZE(szPath));
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    WORD cchSid = static_cast<WORD>(wcslen(key.szSid));
+    BYTE buf[kMaxKeyFileBytes];
+    DWORD cb = 0;
+    CopyMemory(buf, kKeyMagic, sizeof(kKeyMagic));                  cb += sizeof(kKeyMagic);
+    buf[cb++] = kVersion;
+    CopyMemory(buf + cb, &cchSid, sizeof(cchSid));                  cb += sizeof(cchSid);
+    CopyMemory(buf + cb, key.szSid, cchSid * sizeof(WCHAR));        cb += static_cast<DWORD>(cchSid * sizeof(WCHAR));
+    CopyMemory(buf + cb, key.token, kTokenBytes);                   cb += kTokenBytes;
+
+    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        hr = HrLastError();
+    }
+    else
+    {
+        DWORD cbWritten = 0;
+        if (!WriteFile(h, buf, cb, &cbWritten, nullptr) || cbWritten != cb)
+        {
+            hr = HrLastError();
+        }
+        else if (!FlushFileBuffers(h))
+        {
+            hr = HrLastError();
+        }
+        CloseHandle(h);
+        if (FAILED(hr))
+        {
+            DeleteFileW(szPath);
+        }
+    }
+    SecureZeroMemory(buf, sizeof(buf));
+    return hr;
+}
+
+HRESULT CommitKeyFile(_In_ PCWSTR pszRoot)
+{
+    WCHAR szTemp[MAX_PATH];
+    WCHAR szFinal[MAX_PATH];
+    HRESULT hr = BuildPath(pszRoot, kTempSuffix, szTemp, ARRAYSIZE(szTemp));
+    if (SUCCEEDED(hr))
+    {
+        hr = BuildPath(pszRoot, L"", szFinal, ARRAYSIZE(szFinal));
+    }
+    if (SUCCEEDED(hr) && !MoveFileExW(szTemp, szFinal, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    {
+        hr = HrLastError();
+    }
+    return hr;
+}
+
+void DiscardKeyFileTemp(_In_ PCWSTR pszRoot)
+{
+    WCHAR szTemp[MAX_PATH];
+    if (SUCCEEDED(BuildPath(pszRoot, kTempSuffix, szTemp, ARRAYSIZE(szTemp))))
+    {
+        DeleteFileW(szTemp);
+    }
+}
+
+HRESULT NewKey(_In_ PCWSTR pszSid, _Out_ KeyFile* pKey)
+{
+    ZeroMemory(pKey, sizeof(*pKey));
+    HRESULT hr = StringCchCopyW(pKey->szSid, ARRAYSIZE(pKey->szSid), pszSid);
+    if (SUCCEEDED(hr))
+    {
+        hr = HrFromNt(BCryptGenRandom(nullptr, pKey->token, kTokenBytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+    }
+    return hr;
+}
+
+HRESULT StoreRecord(_In_ const KeyFile& key, _In_ PCWSTR pszSerial, _In_ PCWSTR pszPassword)
+{
+    size_t cchPassword = wcslen(pszPassword);
+    if (cchPassword == 0 || cchPassword > kMaxPasswordChars || pszSerial[0] == L'\0')
+    {
+        return E_INVALIDARG;
+    }
+    DWORD cbCt = static_cast<DWORD>(cchPassword * sizeof(WCHAR));
+
+    BYTE record[kMaxRecordBytes] = {};
+    CopyMemory(record, kRecordMagic, sizeof(kRecordMagic));
+    record[kOffVersion] = kVersion;
+    CopyMemory(record + kOffCtLen, &cbCt, sizeof(cbCt));
+
+    HRESULT hr = HrFromNt(BCryptGenRandom(nullptr, record + kOffRecordId, kRecordIdBytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+    if (SUCCEEDED(hr))
+    {
+        hr = HrFromNt(BCryptGenRandom(nullptr, record + kOffNonce, kNonceBytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+    }
+
+    BYTE aesKey[kAesKeyBytes] = {};
+    BYTE aad[kMaxAadBytes];
+    DWORD cbAad = 0;
+    if (SUCCEEDED(hr))
+    {
+        hr = DeriveKey(key, pszSerial, aesKey);
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = BuildAad(record, key.szSid, aad, sizeof(aad), &cbAad);
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = AesGcm(true, aesKey, record + kOffNonce, aad, cbAad,
+                    reinterpret_cast<const BYTE*>(pszPassword), cbCt,
+                    record + kHeaderBytes, record + kOffTag);
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = WriteSecret(key.szSid, record, kHeaderBytes + cbCt);
+    }
+    if (SUCCEEDED(hr))
+    {
+        ClearBlock(key.szSid);
+    }
+    SecureZeroMemory(aesKey, sizeof(aesKey));
+    SecureZeroMemory(record, sizeof(record));
+    return hr;
+}
+
+HRESULT DeleteRecord(_In_ PCWSTR pszSid)
+{
+    HRESULT hr = WriteSecret(pszSid, nullptr, 0);
+    if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND))
+    {
+        hr = S_OK;
+    }
+    ClearBlock(pszSid);
+    return hr;
+}
+
+bool IsEnrolled(_In_ PCWSTR pszSid)
+{
+    BYTE record[kMaxRecordBytes];
+    DWORD cbRecord = 0;
+    DWORD cbCt = 0;
+    bool fEnrolled = SUCCEEDED(LoadRecord(pszSid, record, sizeof(record), &cbRecord)) &&
+                     SUCCEEDED(ParseRecord(record, cbRecord, &cbCt));
+    SecureZeroMemory(record, sizeof(record));
+    return fEnrolled;
+}
+
+HRESULT UnlockPassword(_In_ PCWSTR pszSid,
+                       _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                       _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId)
+{
+    *ppszPassword = nullptr;
+
+    UsbDrive drive;
+    if (!FindKeyDrive(&drive))
+    {
+        return E_USBKEY_NO_DEVICE;
+    }
+
+    KeyFile key;
+    HRESULT hr = ReadKeyFile(drive.szRoot, &key);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    BYTE record[kMaxRecordBytes];
+    DWORD cbRecord = 0;
+    DWORD cbCt = 0;
+    BYTE aesKey[kAesKeyBytes] = {};
+    BYTE aad[kMaxAadBytes];
+    DWORD cbAad = 0;
+    WCHAR szPassword[kMaxPasswordChars + 1] = {};
+
+    if (CompareStringOrdinal(key.szSid, -1, pszSid, -1, TRUE) != CSTR_EQUAL)
+    {
+        hr = E_USBKEY_OTHER_USER;
+    }
+    else if (drive.szSerial[0] == L'\0')
+    {
+        hr = E_USBKEY_NO_SERIAL;
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = LoadRecord(pszSid, record, sizeof(record), &cbRecord);
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = ParseRecord(record, cbRecord, &cbCt);
+    }
+    if (SUCCEEDED(hr) && IsRecordBlocked(pszSid, record + kOffRecordId))
+    {
+        hr = E_USBKEY_BLOCKED;
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = DeriveKey(key, drive.szSerial, aesKey);
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = BuildAad(record, pszSid, aad, sizeof(aad), &cbAad);
+    }
+    if (SUCCEEDED(hr))
+    {
+        hr = AesGcm(false, aesKey, record + kOffNonce, aad, cbAad,
+                    record + kHeaderBytes, cbCt,
+                    reinterpret_cast<BYTE*>(szPassword), record + kOffTag);
+    }
+    if (SUCCEEDED(hr))
+    {
+        size_t cch = cbCt / sizeof(WCHAR);
+        PWSTR psz = static_cast<PWSTR>(CoTaskMemAlloc((cch + 1) * sizeof(WCHAR)));
+        if (psz)
+        {
+            CopyMemory(psz, szPassword, cbCt);
+            psz[cch] = L'\0';
+            *ppszPassword = psz;
+            if (pRecordId)
+            {
+                CopyMemory(pRecordId, record + kOffRecordId, kRecordIdBytes);
+            }
+        }
+        else
+        {
+            hr = E_OUTOFMEMORY;
+        }
+    }
+
+    SecureZeroMemory(&key, sizeof(key));
+    SecureZeroMemory(record, sizeof(record));
+    SecureZeroMemory(aesKey, sizeof(aesKey));
+    SecureZeroMemory(szPassword, sizeof(szPassword));
+    return hr;
+}
+
+HRESULT CheckKey(_In_ PCWSTR pszSid)
+{
+    PWSTR pszPassword = nullptr;
+    HRESULT hr = UnlockPassword(pszSid, &pszPassword, nullptr);
+    FreePassword(pszPassword);
+    return hr;
+}
+
+void FreePassword(_In_opt_ PWSTR pszPassword)
+{
+    if (pszPassword)
+    {
+        SecureZeroMemory(pszPassword, wcslen(pszPassword) * sizeof(WCHAR));
+        CoTaskMemFree(pszPassword);
+    }
+}
+
+HRESULT BlockRecord(_In_ PCWSTR pszSid, _In_reads_bytes_(kRecordIdBytes) const BYTE* pRecordId)
+{
+    HKEY hKey = nullptr;
+    LSTATUS ls = RegCreateKeyExW(HKEY_LOCAL_MACHINE, kBlockedKey, 0, nullptr, 0,
+                                 KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr);
+    if (ls == ERROR_SUCCESS)
+    {
+        ls = RegSetValueExW(hKey, pszSid, 0, REG_BINARY, pRecordId, kRecordIdBytes);
+        RegCloseKey(hKey);
+    }
+    return HRESULT_FROM_WIN32(ls);
+}
+
+HRESULT ClearBlock(_In_ PCWSTR pszSid)
+{
+    LSTATUS ls = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kBlockedKey, pszSid);
+    if (ls == ERROR_FILE_NOT_FOUND || ls == ERROR_PATH_NOT_FOUND)
+    {
+        ls = ERROR_SUCCESS;
+    }
+    return HRESULT_FROM_WIN32(ls);
+}
+}

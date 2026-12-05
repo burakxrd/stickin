@@ -1,12 +1,10 @@
 //
-// THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
-// ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-// THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
-// PARTICULAR PURPOSE.
+// CSampleCredential: one USB key tile for one enrolled user.
 //
-// Copyright (c) Microsoft Corporation. All rights reserved.
+// Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
+// Corporation), reduced to what the USB key login needs.
 //
-//
+// This file is UTF-8; the project builds with /utf-8.
 
 #ifndef WIN32_NO_STATUS
 #include <ntstatus.h>
@@ -16,43 +14,68 @@
 #include "CSampleCredential.h"
 #include "guid.h"
 
+namespace
+{
+    PCWSTR StatusMessage(HRESULT hrKey)
+    {
+        switch (hrKey)
+        {
+        case S_OK:
+            return L"USB anahtar hazır.";
+        case usbkey::E_USBKEY_NO_DEVICE:
+            return L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden parolayla girin.";
+        case usbkey::E_USBKEY_BAD_FILE:
+            return L"USB'deki anahtar dosyası bozuk. ProvisioningTool ile yeniden oluşturun.";
+        case usbkey::E_USBKEY_OTHER_USER:
+            return L"Bu USB anahtar başka bir kullanıcıya ait.";
+        case usbkey::E_USBKEY_NO_SERIAL:
+            return L"Bu USB belleğin seri numarası okunamadı.";
+        case usbkey::E_USBKEY_NOT_ENROLLED:
+            return L"Bu bilgisayarda bu kullanıcı için USB anahtar kaydı yok.";
+        case usbkey::E_USBKEY_MISMATCH:
+            return L"USB anahtar bu bilgisayardaki kayıtla eşleşmiyor (kopya veya eski anahtar).";
+        case usbkey::E_USBKEY_BLOCKED:
+            return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
+                   L"anahtar devre dışı. ProvisioningTool ile yeniden kaydedin.";
+        default:
+            return L"USB anahtar okunamadı.";
+        }
+    }
+}
+
 CSampleCredential::CSampleCredential():
     _cRef(1),
-    _pCredProvCredentialEvents(nullptr),
+    _cpus(CPUS_INVALID),
     _pszUserSid(nullptr),
     _pszQualifiedUserName(nullptr),
+    _pCredProvCredentialEvents(nullptr),
     _fIsLocalUser(false),
-    _fChecked(false),
-    _fShowControls(false),
-    _dwComboIndex(0)
+    _fRecordSubmitted(false)
 {
     DllAddRef();
 
     ZeroMemory(_rgCredProvFieldDescriptors, sizeof(_rgCredProvFieldDescriptors));
     ZeroMemory(_rgFieldStatePairs, sizeof(_rgFieldStatePairs));
     ZeroMemory(_rgFieldStrings, sizeof(_rgFieldStrings));
+    ZeroMemory(_rgbSubmittedRecordId, sizeof(_rgbSubmittedRecordId));
 }
 
 CSampleCredential::~CSampleCredential()
 {
-    if (_rgFieldStrings[SFI_PASSWORD])
-    {
-        size_t lenPassword = wcslen(_rgFieldStrings[SFI_PASSWORD]);
-        SecureZeroMemory(_rgFieldStrings[SFI_PASSWORD], lenPassword * sizeof(*_rgFieldStrings[SFI_PASSWORD]));
-    }
-    for (int i = 0; i < ARRAYSIZE(_rgFieldStrings); i++)
+    for (DWORD i = 0; i < ARRAYSIZE(_rgFieldStrings); i++)
     {
         CoTaskMemFree(_rgFieldStrings[i]);
         CoTaskMemFree(_rgCredProvFieldDescriptors[i].pszLabel);
     }
     CoTaskMemFree(_pszUserSid);
     CoTaskMemFree(_pszQualifiedUserName);
+    if (_pCredProvCredentialEvents)
+    {
+        _pCredProvCredentialEvents->Release();
+    }
     DllRelease();
 }
 
-
-// Initializes one credential with the field information passed in.
-// Set the value of the SFI_LARGE_TEXT field to pwzUsername.
 HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
                                       _In_ CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR const *rgcpfd,
                                       _In_ FIELD_STATE_PAIR const *rgfsp,
@@ -62,76 +85,32 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     _cpus = cpus;
 
     GUID guidProvider;
-    pcpUser->GetProviderID(&guidProvider);
-    _fIsLocalUser = (guidProvider == Identity_LocalUserProvider);
+    if (SUCCEEDED(pcpUser->GetProviderID(&guidProvider)))
+    {
+        _fIsLocalUser = (guidProvider == Identity_LocalUserProvider);
+    }
 
-    // Copy the field descriptors for each field. This is useful if you want to vary the field
-    // descriptors based on what Usage scenario the credential was created for.
     for (DWORD i = 0; SUCCEEDED(hr) && i < ARRAYSIZE(_rgCredProvFieldDescriptors); i++)
     {
-        _rgFieldStatePairs[i] = rgfsp[i]; 
-
-
-        switch (i)
-        {
-        case SFI_PASSWORD:
-        case SFI_LAUNCHWINDOW_LINK:
-        case SFI_HIDECONTROLS_LINK:
-        case SFI_FULLNAME_TEXT:
-        case SFI_DISPLAYNAME_TEXT:
-        case SFI_LOGONSTATUS_TEXT:
-        case SFI_CHECKBOX:
-        case SFI_EDIT_TEXT:
-        case SFI_COMBOBOX:
-        case SFI_USB_STATUS_TEXT:
-            _rgFieldStatePairs[i].cpfs = CPFS_HIDDEN; 
-            break;
-        }
-
+        _rgFieldStatePairs[i] = rgfsp[i];
         hr = FieldDescriptorCopy(rgcpfd[i], &_rgCredProvFieldDescriptors[i]);
     }
 
-
-    // Initialize the String value of all the fields.
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"USB Kimlik Do�rulama", &_rgFieldStrings[SFI_LABEL]); 
+        hr = SHStrDupW(L"USB Anahtar", &_rgFieldStrings[SFI_LABEL]);
     }
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"L�tfen USB Anahtar�n�z� Tak�n", &_rgFieldStrings[SFI_LARGE_TEXT]);
+        hr = SHStrDupW(L"USB Anahtar ile Giriş", &_rgFieldStrings[SFI_LARGE_TEXT]);
     }
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"Edit Text", &_rgFieldStrings[SFI_EDIT_TEXT]);
+        hr = SHStrDupW(StatusMessage(usbkey::E_USBKEY_NO_DEVICE), &_rgFieldStrings[SFI_STATUS_TEXT]);
     }
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"", &_rgFieldStrings[SFI_PASSWORD]);
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = SHStrDupW(L"Submit", &_rgFieldStrings[SFI_SUBMIT_BUTTON]);
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = SHStrDupW(L"Checkbox", &_rgFieldStrings[SFI_CHECKBOX]);
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = SHStrDupW(L"Combobox", &_rgFieldStrings[SFI_COMBOBOX]);
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = SHStrDupW(L"Launch helper window", &_rgFieldStrings[SFI_LAUNCHWINDOW_LINK]);
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = SHStrDupW(L"Hide additional controls", &_rgFieldStrings[SFI_HIDECONTROLS_LINK]);
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = SHStrDupW(L"USB: Tak�l� De�il", &_rgFieldStrings[SFI_USB_STATUS_TEXT]);
+        hr = SHStrDupW(L"Giriş", &_rgFieldStrings[SFI_SUBMIT_BUTTON]);
     }
     if (SUCCEEDED(hr))
     {
@@ -139,72 +118,21 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     }
     if (SUCCEEDED(hr))
     {
-        PWSTR pszUserName;
-        pcpUser->GetStringValue(PKEY_Identity_UserName, &pszUserName);
-        if (pszUserName != nullptr)
-        {
-            wchar_t szString[256];
-            StringCchPrintf(szString, ARRAYSIZE(szString), L"User Name: %s", pszUserName);
-            hr = SHStrDupW(szString, &_rgFieldStrings[SFI_FULLNAME_TEXT]);
-            CoTaskMemFree(pszUserName);
-        }
-        else
-        {
-            hr =  SHStrDupW(L"User Name is NULL", &_rgFieldStrings[SFI_FULLNAME_TEXT]);
-        }
-    }
-    if (SUCCEEDED(hr))
-    {
-        PWSTR pszDisplayName;
-        pcpUser->GetStringValue(PKEY_Identity_DisplayName, &pszDisplayName);
-        if (pszDisplayName != nullptr)
-        {
-            wchar_t szString[256];
-            StringCchPrintf(szString, ARRAYSIZE(szString), L"Display Name: %s", pszDisplayName);
-            hr = SHStrDupW(szString, &_rgFieldStrings[SFI_DISPLAYNAME_TEXT]);
-            CoTaskMemFree(pszDisplayName);
-        }
-        else
-        {
-            hr = SHStrDupW(L"Display Name is NULL", &_rgFieldStrings[SFI_DISPLAYNAME_TEXT]);
-        }
-    }
-    if (SUCCEEDED(hr))
-    {
-        PWSTR pszLogonStatus;
-        pcpUser->GetStringValue(PKEY_Identity_LogonStatusString, &pszLogonStatus);
-        if (pszLogonStatus != nullptr)
-        {
-            wchar_t szString[256];
-            StringCchPrintf(szString, ARRAYSIZE(szString), L"Logon Status: %s", pszLogonStatus);
-            hr = SHStrDupW(szString, &_rgFieldStrings[SFI_LOGONSTATUS_TEXT]);
-            CoTaskMemFree(pszLogonStatus);
-        }
-        else
-        {
-            hr = SHStrDupW(L"Logon Status is NULL", &_rgFieldStrings[SFI_LOGONSTATUS_TEXT]);
-        }
-    }
-
-    if (SUCCEEDED(hr))
-    {
         hr = pcpUser->GetSid(&_pszUserSid);
     }
-
     return hr;
 }
 
-// LogonUI calls this in order to give us a callback in case we need to notify it of anything.
 HRESULT CSampleCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpce)
 {
     if (_pCredProvCredentialEvents != nullptr)
     {
         _pCredProvCredentialEvents->Release();
+        _pCredProvCredentialEvents = nullptr;
     }
     return pcpce->QueryInterface(IID_PPV_ARGS(&_pCredProvCredentialEvents));
 }
 
-// LogonUI calls this to tell us to release the callback.
 HRESULT CSampleCredential::UnAdvise()
 {
     if (_pCredProvCredentialEvents)
@@ -215,346 +143,168 @@ HRESULT CSampleCredential::UnAdvise()
     return S_OK;
 }
 
-// LogonUI calls this function when our tile is selected (zoomed)
-// If you simply want fields to show/hide based on the selected state,
-// there's no need to do anything here - you can set that up in the
-// field definitions. But if you want to do something
-// more complicated, like change the contents of a field when the tile is
-// selected, you would do it here.
-HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
+void CSampleCredential::_SetStatus(_In_ PCWSTR pszStatus)
 {
-    *pbAutoLogon = FALSE;
-    return S_OK;
-}
-// Similarly to SetSelected, LogonUI calls this when your tile was selected
-// and now no longer is. The most common thing to do here (which we do below)
-// is to clear out the password field.
-HRESULT CSampleCredential::SetDeselected()
-{
-    HRESULT hr = S_OK;
-
-    if (_rgFieldStrings[SFI_PASSWORD])
+    if (_rgFieldStrings[SFI_STATUS_TEXT] && wcscmp(_rgFieldStrings[SFI_STATUS_TEXT], pszStatus) == 0)
     {
-        size_t lenPassword = wcslen(_rgFieldStrings[SFI_PASSWORD]);
-        SecureZeroMemory(_rgFieldStrings[SFI_PASSWORD], lenPassword * sizeof(*_rgFieldStrings[SFI_PASSWORD]));
-
-        CoTaskMemFree(_rgFieldStrings[SFI_PASSWORD]);
-        hr = SHStrDupW(L"", &_rgFieldStrings[SFI_PASSWORD]);
-
-        if (SUCCEEDED(hr) && _pCredProvCredentialEvents)
+        return;
+    }
+    PWSTR pszNew = nullptr;
+    if (SUCCEEDED(SHStrDupW(pszStatus, &pszNew)))
+    {
+        CoTaskMemFree(_rgFieldStrings[SFI_STATUS_TEXT]);
+        _rgFieldStrings[SFI_STATUS_TEXT] = pszNew;
+        if (_pCredProvCredentialEvents)
         {
-            _pCredProvCredentialEvents->SetFieldString(this, SFI_PASSWORD, _rgFieldStrings[SFI_PASSWORD]);
+            _pCredProvCredentialEvents->SetFieldString(this, SFI_STATUS_TEXT, pszNew);
         }
     }
-
-    return hr;
 }
 
-// Get info for a particular field of a tile. Called by logonUI to get information
-// to display the tile.
+HRESULT CSampleCredential::RefreshStatus()
+{
+    HRESULT hrKey = _pszUserSid ? usbkey::CheckKey(_pszUserSid) : E_UNEXPECTED;
+    _SetStatus(StatusMessage(hrKey));
+    return hrKey;
+}
+
+// LogonUI calls this when the tile is selected, which on the lock screen is
+// right after the curtain is lifted. If the key is usable we ask LogonUI to
+// submit at once, so no Enter is needed. If not, the status line says why.
+HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
+{
+    *pbAutoLogon = SUCCEEDED(RefreshStatus()) ? TRUE : FALSE;
+    return S_OK;
+}
+
+HRESULT CSampleCredential::SetDeselected()
+{
+    return S_OK;
+}
+
 HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_STATE *pcpfs,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE *pcpfis)
 {
-    HRESULT hr;
-
-    // Validate our parameters.
-    if ((dwFieldID < ARRAYSIZE(_rgFieldStatePairs)))
+    if (dwFieldID < ARRAYSIZE(_rgFieldStatePairs))
     {
         *pcpfs = _rgFieldStatePairs[dwFieldID].cpfs;
         *pcpfis = _rgFieldStatePairs[dwFieldID].cpfis;
-        hr = S_OK;
+        return S_OK;
     }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-    return hr;
+    return E_INVALIDARG;
 }
 
-// Sets ppwsz to the string value of the field at the index dwFieldID
 HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ PWSTR *ppwsz)
 {
-    HRESULT hr;
     *ppwsz = nullptr;
-
-    // Check to make sure dwFieldID is a legitimate index
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors))
+    if (dwFieldID < ARRAYSIZE(_rgFieldStrings) && _rgFieldStrings[dwFieldID] != nullptr)
     {
-        // Make a copy of the string and return that. The caller
-        // is responsible for freeing it.
-        hr = SHStrDupW(_rgFieldStrings[dwFieldID], ppwsz);
+        return SHStrDupW(_rgFieldStrings[dwFieldID], ppwsz);
     }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_INVALIDARG;
 }
 
-// Get the image to show in the user tile
 HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ HBITMAP *phbmp)
 {
-    HRESULT hr;
     *phbmp = nullptr;
-
-    if ((SFI_TILEIMAGE == dwFieldID))
+    if (SFI_TILEIMAGE != dwFieldID)
     {
-        HBITMAP hbmp = LoadBitmap(HINST_THISDLL, MAKEINTRESOURCE(IDB_TILE_IMAGE));
-        if (hbmp != nullptr)
-        {
-            hr = S_OK;
-            *phbmp = hbmp;
-        }
-        else
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-        }
+        return E_INVALIDARG;
     }
-    else
+    HBITMAP hbmp = LoadBitmap(HINST_THISDLL, MAKEINTRESOURCE(IDB_TILE_IMAGE));
+    if (hbmp == nullptr)
     {
-        hr = E_INVALIDARG;
+        return HRESULT_FROM_WIN32(GetLastError());
     }
-
-    return hr;
+    *phbmp = hbmp;
+    return S_OK;
 }
 
-// Sets pdwAdjacentTo to the index of the field the submit button should be
-// adjacent to. We recommend that the submit button is placed next to the last
-// field which the user is required to enter information in. Optional fields
-// should be below the submit button.
 HRESULT CSampleCredential::GetSubmitButtonValue(DWORD dwFieldID, _Out_ DWORD* pdwAdjacentTo)
 {
-    HRESULT hr;
-
     if (SFI_SUBMIT_BUTTON == dwFieldID)
     {
         *pdwAdjacentTo = SFI_LARGE_TEXT;
-        hr = S_OK;
+        return S_OK;
     }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-    return hr;
-}
-// Sets the value of a field which can accept a string as a value.
-// This is called on each keystroke when a user types into an edit field
-HRESULT CSampleCredential::SetStringValue(DWORD dwFieldID, _In_ PCWSTR pwz)
-{
-    HRESULT hr;
-
-    // Validate parameters.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_EDIT_TEXT == _rgCredProvFieldDescriptors[dwFieldID].cpft ||
-        CPFT_PASSWORD_TEXT == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        PWSTR *ppwszStored = &_rgFieldStrings[dwFieldID];
-        CoTaskMemFree(*ppwszStored);
-        hr = SHStrDupW(pwz, ppwszStored);
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_INVALIDARG;
 }
 
-// Returns whether a checkbox is checked or not as well as its label.
-HRESULT CSampleCredential::GetCheckboxValue(DWORD dwFieldID, _Out_ BOOL *pbChecked, _Outptr_result_nullonfailure_ PWSTR *ppwszLabel)
+// The tile has no edit, checkbox, combobox or command link fields.
+HRESULT CSampleCredential::SetStringValue(DWORD, _In_ PCWSTR)
 {
-    HRESULT hr;
+    return E_NOTIMPL;
+}
+
+HRESULT CSampleCredential::GetCheckboxValue(DWORD, _Out_ BOOL *pbChecked, _Outptr_result_nullonfailure_ PWSTR *ppwszLabel)
+{
+    *pbChecked = FALSE;
     *ppwszLabel = nullptr;
-
-    // Validate parameters.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_CHECKBOX == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        *pbChecked = _fChecked;
-        hr = SHStrDupW(_rgFieldStrings[SFI_CHECKBOX], ppwszLabel);
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_NOTIMPL;
 }
 
-// Sets whether the specified checkbox is checked or not.
-HRESULT CSampleCredential::SetCheckboxValue(DWORD dwFieldID, BOOL bChecked)
+HRESULT CSampleCredential::SetCheckboxValue(DWORD, BOOL)
 {
-    HRESULT hr;
-
-    // Validate parameters.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_CHECKBOX == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        _fChecked = bChecked;
-        hr = S_OK;
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_NOTIMPL;
 }
 
-// Returns the number of items to be included in the combobox (pcItems), as well as the
-// currently selected item (pdwSelectedItem).
-HRESULT CSampleCredential::GetComboBoxValueCount(DWORD dwFieldID, _Out_ DWORD *pcItems, _Deref_out_range_(<, *pcItems) _Out_ DWORD *pdwSelectedItem)
+HRESULT CSampleCredential::GetComboBoxValueCount(DWORD, _Out_ DWORD *pcItems, _Deref_out_range_(<, *pcItems) _Out_ DWORD *pdwSelectedItem)
 {
-    HRESULT hr;
     *pcItems = 0;
     *pdwSelectedItem = 0;
-
-    // Validate parameters.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_COMBOBOX == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        *pcItems = ARRAYSIZE(s_rgComboBoxStrings);
-        *pdwSelectedItem = 0;
-        hr = S_OK;
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_NOTIMPL;
 }
 
-// Called iteratively to fill the combobox with the string (ppwszItem) at index dwItem.
-HRESULT CSampleCredential::GetComboBoxValueAt(DWORD dwFieldID, DWORD dwItem, _Outptr_result_nullonfailure_ PWSTR *ppwszItem)
+HRESULT CSampleCredential::GetComboBoxValueAt(DWORD, DWORD, _Outptr_result_nullonfailure_ PWSTR *ppwszItem)
 {
-    HRESULT hr;
     *ppwszItem = nullptr;
-
-    // Validate parameters.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_COMBOBOX == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        hr = SHStrDupW(s_rgComboBoxStrings[dwItem], ppwszItem);
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_NOTIMPL;
 }
 
-// Called when the user changes the selected item in the combobox.
-HRESULT CSampleCredential::SetComboBoxSelectedValue(DWORD dwFieldID, DWORD dwSelectedItem)
+HRESULT CSampleCredential::SetComboBoxSelectedValue(DWORD, DWORD)
 {
-    HRESULT hr;
-
-    // Validate parameters.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_COMBOBOX == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        _dwComboIndex = dwSelectedItem;
-        hr = S_OK;
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_NOTIMPL;
 }
 
-// Called when the user clicks a command link.
-HRESULT CSampleCredential::CommandLinkClicked(DWORD dwFieldID)
+HRESULT CSampleCredential::CommandLinkClicked(DWORD)
 {
-    HRESULT hr = S_OK;
-
-    CREDENTIAL_PROVIDER_FIELD_STATE cpfsShow = CPFS_HIDDEN;
-
-    // Validate parameter.
-    if (dwFieldID < ARRAYSIZE(_rgCredProvFieldDescriptors) &&
-        (CPFT_COMMAND_LINK == _rgCredProvFieldDescriptors[dwFieldID].cpft))
-    {
-        HWND hwndOwner = nullptr;
-        switch (dwFieldID)
-        {
-        case SFI_LAUNCHWINDOW_LINK:
-            if (_pCredProvCredentialEvents)
-            {
-                _pCredProvCredentialEvents->OnCreatingWindow(&hwndOwner);
-            }
-
-            // Pop a messagebox indicating the click.
-            ::MessageBox(hwndOwner, L"Command link clicked", L"Click!", 0);
-            break;
-        case SFI_HIDECONTROLS_LINK:
-            _pCredProvCredentialEvents->BeginFieldUpdates();
-            cpfsShow = _fShowControls ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN;
-            _pCredProvCredentialEvents->SetFieldState(nullptr, SFI_FULLNAME_TEXT, cpfsShow);
-            _pCredProvCredentialEvents->SetFieldState(nullptr, SFI_DISPLAYNAME_TEXT, cpfsShow);
-            _pCredProvCredentialEvents->SetFieldState(nullptr, SFI_LOGONSTATUS_TEXT, cpfsShow);
-            _pCredProvCredentialEvents->SetFieldState(nullptr, SFI_CHECKBOX, cpfsShow);
-            _pCredProvCredentialEvents->SetFieldState(nullptr, SFI_EDIT_TEXT, cpfsShow);
-            _pCredProvCredentialEvents->SetFieldState(nullptr, SFI_COMBOBOX, cpfsShow);
-            _pCredProvCredentialEvents->SetFieldString(nullptr, SFI_HIDECONTROLS_LINK, _fShowControls? L"Hide additional controls" : L"Show additional controls");
-            _pCredProvCredentialEvents->EndFieldUpdates();
-            _fShowControls = !_fShowControls;
-            break;
-        default:
-            hr = E_INVALIDARG;
-        }
-
-    }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-
-    return hr;
+    return E_NOTIMPL;
 }
 
-// Collect the username and password into a serialized credential for the correct usage scenario
-// (logon/unlock is what's demonstrated in this sample).  LogonUI then passes these credentials
-// back to the system to log on.
 HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIALIZATION_RESPONSE* pcpgsr,
     _Out_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs,
     _Outptr_result_maybenull_ PWSTR* ppwszOptionalStatusText,
     _Out_ CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon)
 {
-    HRESULT hr = E_UNEXPECTED;
-    *pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED; 
+    *pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED;
     *ppwszOptionalStatusText = nullptr;
     *pcpsiOptionalStatusIcon = CPSI_NONE;
     ZeroMemory(pcpcs, sizeof(*pcpcs));
+    _fRecordSubmitted = false;
 
-    PWSTR pwzPasswordFromUsb = nullptr;
-    PWSTR pwzProtectedPassword = nullptr;
-
-    hr = ReadPasswordFromUsb(&pwzPasswordFromUsb);
-
-    if (FAILED(hr))
+    if (_pszUserSid == nullptr || _pszQualifiedUserName == nullptr)
     {
-        if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND))
-        {
-            SHStrDupW(L"USB Anahtar bulunamad�.", ppwszOptionalStatusText);
-        }
-        else
-        {
-            SHStrDupW(L"USB Anahtar okunamad� veya ge�ersiz.", ppwszOptionalStatusText);
-        }
-        *pcpsiOptionalStatusIcon = CPSI_ERROR;
-        *pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED;
-        hr = S_OK; 
-        goto Cleanup; 
+        return E_UNEXPECTED;
     }
 
+    PWSTR pwzPassword = nullptr;
+    BYTE recordId[usbkey::kRecordIdBytes] = {};
+    HRESULT hrKey = usbkey::UnlockPassword(_pszUserSid, &pwzPassword, recordId);
+    _SetStatus(StatusMessage(hrKey));
+    if (FAILED(hrKey))
+    {
+        // Not a logon failure: tell the user why and stay on the tile.
+        SHStrDupW(StatusMessage(hrKey), ppwszOptionalStatusText);
+        *pcpsiOptionalStatusIcon = CPSI_ERROR;
+        return S_OK;
+    }
 
+    HRESULT hr;
     if (_fIsLocalUser)
     {
-        hr = ProtectIfNecessaryAndCopyPassword(pwzPasswordFromUsb, _cpus, &pwzProtectedPassword);
+        PWSTR pwzProtectedPassword = nullptr;
+        hr = ProtectIfNecessaryAndCopyPassword(pwzPassword, _cpus, &pwzProtectedPassword);
         if (SUCCEEDED(hr))
         {
             PWSTR pszDomain;
@@ -567,77 +317,75 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
                 if (SUCCEEDED(hr))
                 {
                     hr = KerbInteractiveUnlockLogonPack(kiul, &pcpcs->rgbSerialization, &pcpcs->cbSerialization);
-                    if (SUCCEEDED(hr))
-                    {
-                        ULONG ulAuthPackage;
-                        hr = RetrieveNegotiateAuthPackage(&ulAuthPackage);
-                        if (SUCCEEDED(hr))
-                        {
-                            pcpcs->ulAuthenticationPackage = ulAuthPackage;
-                            pcpcs->clsidCredentialProvider = CLSID_CSample;
-                            *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED; 
-                        }
-                    }
                 }
                 CoTaskMemFree(pszDomain);
                 CoTaskMemFree(pszUsername);
             }
+            usbkey::FreePassword(pwzProtectedPassword);
         }
     }
     else
     {
+        // Microsoft account / identity provider user.
         DWORD dwAuthFlags = CRED_PACK_PROTECTED_CREDENTIALS | CRED_PACK_ID_PROVIDER_CREDENTIALS;
-
-        if (!CredPackAuthenticationBuffer(dwAuthFlags, _pszQualifiedUserName, pwzPasswordFromUsb, nullptr, &pcpcs->cbSerialization) &&
-            (GetLastError() == ERROR_INSUFFICIENT_BUFFER))
+        if (CredPackAuthenticationBuffer(dwAuthFlags, _pszQualifiedUserName, pwzPassword, nullptr, &pcpcs->cbSerialization))
+        {
+            hr = E_UNEXPECTED; // a null buffer cannot succeed
+        }
+        else if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        }
+        else
         {
             pcpcs->rgbSerialization = static_cast<byte*>(CoTaskMemAlloc(pcpcs->cbSerialization));
-            if (pcpcs->rgbSerialization != nullptr)
+            if (pcpcs->rgbSerialization == nullptr)
+            {
+                hr = E_OUTOFMEMORY;
+            }
+            else if (CredPackAuthenticationBuffer(dwAuthFlags, _pszQualifiedUserName, pwzPassword, pcpcs->rgbSerialization, &pcpcs->cbSerialization))
             {
                 hr = S_OK;
-                if (CredPackAuthenticationBuffer(dwAuthFlags, _pszQualifiedUserName, pwzPasswordFromUsb, pcpcs->rgbSerialization, &pcpcs->cbSerialization))
-                {
-                    ULONG ulAuthPackage;
-                    hr = RetrieveNegotiateAuthPackage(&ulAuthPackage);
-                    if (SUCCEEDED(hr))
-                    {
-                        pcpcs->ulAuthenticationPackage = ulAuthPackage;
-                        pcpcs->clsidCredentialProvider = CLSID_CSample;
-                        *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED; 
-                    }
-                }
-                else
-                {
-                    hr = HRESULT_FROM_WIN32(GetLastError());
-                    if (SUCCEEDED(hr)) hr = E_FAIL;
-                }
-
-                if (FAILED(hr))
-                {
-                    CoTaskMemFree(pcpcs->rgbSerialization);
-                }
             }
             else
             {
-                hr = E_OUTOFMEMORY;
+                hr = HRESULT_FROM_WIN32(GetLastError());
+                if (SUCCEEDED(hr))
+                {
+                    hr = E_FAIL;
+                }
             }
         }
     }
 
-Cleanup:
-    if (pwzPasswordFromUsb)
+    if (SUCCEEDED(hr))
     {
-        size_t len = wcslen(pwzPasswordFromUsb);
-        SecureZeroMemory(pwzPasswordFromUsb, len * sizeof(WCHAR));
-        CoTaskMemFree(pwzPasswordFromUsb);
-    }
-    if (pwzProtectedPassword)
-    {
-        size_t len = wcslen(pwzProtectedPassword);
-        SecureZeroMemory(pwzProtectedPassword, len * sizeof(WCHAR)); 
-        CoTaskMemFree(pwzProtectedPassword);
+        ULONG ulAuthPackage;
+        hr = RetrieveNegotiateAuthPackage(&ulAuthPackage);
+        if (SUCCEEDED(hr))
+        {
+            pcpcs->ulAuthenticationPackage = ulAuthPackage;
+            pcpcs->clsidCredentialProvider = CLSID_CSample;
+            *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
+            _fRecordSubmitted = true;
+            CopyMemory(_rgbSubmittedRecordId, recordId, sizeof(recordId));
+        }
     }
 
+    if (FAILED(hr))
+    {
+        if (pcpcs->rgbSerialization)
+        {
+            SecureZeroMemory(pcpcs->rgbSerialization, pcpcs->cbSerialization);
+            CoTaskMemFree(pcpcs->rgbSerialization);
+        }
+        pcpcs->rgbSerialization = nullptr;
+        pcpcs->cbSerialization = 0;
+        *pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED;
+    }
+
+    usbkey::FreePassword(pwzPassword);
+    SecureZeroMemory(recordId, sizeof(recordId));
     return hr;
 }
 
@@ -645,20 +393,16 @@ struct REPORT_RESULT_STATUS_INFO
 {
     NTSTATUS ntsStatus;
     NTSTATUS ntsSubstatus;
-    PWSTR     pwzMessage;
+    PCWSTR   pwzMessage;
     CREDENTIAL_PROVIDER_STATUS_ICON cpsi;
 };
 
 static const REPORT_RESULT_STATUS_INFO s_rgLogonStatusInfo[] =
 {
-    { STATUS_LOGON_FAILURE, STATUS_SUCCESS, L"Incorrect password or username.", CPSI_ERROR, },
-    { STATUS_ACCOUNT_RESTRICTION, STATUS_ACCOUNT_DISABLED, L"The account is disabled.", CPSI_WARNING },
+    { STATUS_ACCOUNT_RESTRICTION, STATUS_ACCOUNT_DISABLED, L"Hesap devre dışı.", CPSI_WARNING },
+    { STATUS_ACCOUNT_LOCKED_OUT,  STATUS_SUCCESS,          L"Hesap kilitlendi.", CPSI_ERROR   },
 };
 
-// ReportResult is completely optional.  Its purpose is to allow a credential to customize the string
-// and the icon displayed in the case of a logon failure.  For example, we have chosen to
-// customize the error shown in the case of bad username/password and in the case of the account
-// being disabled.
 HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
                                         NTSTATUS ntsSubstatus,
                                         _Outptr_result_maybenull_ PWSTR *ppwszOptionalStatusText,
@@ -667,69 +411,46 @@ HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
     *ppwszOptionalStatusText = nullptr;
     *pcpsiOptionalStatusIcon = CPSI_NONE;
 
-    DWORD dwStatusInfo = (DWORD)-1;
+    bool fSubmitted = _fRecordSubmitted;
+    _fRecordSubmitted = false;
 
-    // Look for a match on status and substatus.
+    // A wrong password from the key: block this record so it is never sent
+    // again. Without this, autologon would retry the stale password and the
+    // lockout policy would lock the account.
+    if (fSubmitted && ntsStatus == STATUS_LOGON_FAILURE && _pszUserSid)
+    {
+        usbkey::BlockRecord(_pszUserSid, _rgbSubmittedRecordId);
+        SecureZeroMemory(_rgbSubmittedRecordId, sizeof(_rgbSubmittedRecordId));
+        PCWSTR pszMessage = StatusMessage(usbkey::E_USBKEY_BLOCKED);
+        _SetStatus(pszMessage);
+        if (SUCCEEDED(SHStrDupW(pszMessage, ppwszOptionalStatusText)))
+        {
+            *pcpsiOptionalStatusIcon = CPSI_ERROR;
+        }
+        return S_OK;
+    }
+
     for (DWORD i = 0; i < ARRAYSIZE(s_rgLogonStatusInfo); i++)
     {
-        if (s_rgLogonStatusInfo[i].ntsStatus == ntsStatus && s_rgLogonStatusInfo[i].ntsSubstatus == ntsSubstatus)
+        if (s_rgLogonStatusInfo[i].ntsStatus == ntsStatus &&
+            (s_rgLogonStatusInfo[i].ntsSubstatus == ntsSubstatus || s_rgLogonStatusInfo[i].ntsSubstatus == STATUS_SUCCESS))
         {
-            dwStatusInfo = i;
+            if (SUCCEEDED(SHStrDupW(s_rgLogonStatusInfo[i].pwzMessage, ppwszOptionalStatusText)))
+            {
+                *pcpsiOptionalStatusIcon = s_rgLogonStatusInfo[i].cpsi;
+            }
             break;
         }
     }
-
-    if ((DWORD)-1 != dwStatusInfo)
-    {
-        if (SUCCEEDED(SHStrDupW(s_rgLogonStatusInfo[dwStatusInfo].pwzMessage, ppwszOptionalStatusText)))
-        {
-            *pcpsiOptionalStatusIcon = s_rgLogonStatusInfo[dwStatusInfo].cpsi;
-        }
-    }
-
-    // If we failed the logon, try to erase the password field.
-    if (FAILED(HRESULT_FROM_NT(ntsStatus)))
-    {
-        if (_pCredProvCredentialEvents)
-        {
-            _pCredProvCredentialEvents->SetFieldString(this, SFI_PASSWORD, L"");
-        }
-    }
-
-    // Since nullptr is a valid value for *ppwszOptionalStatusText and *pcpsiOptionalStatusIcon
-    // this function can't fail.
     return S_OK;
 }
 
-// Gets the SID of the user corresponding to the credential.
 HRESULT CSampleCredential::GetUserSid(_Outptr_result_nullonfailure_ PWSTR *ppszSid)
 {
     *ppszSid = nullptr;
-    HRESULT hr = E_UNEXPECTED;
     if (_pszUserSid != nullptr)
     {
-        hr = SHStrDupW(_pszUserSid, ppszSid);
+        return SHStrDupW(_pszUserSid, ppszSid);
     }
-    // Return S_FALSE with a null SID in ppszSid for the
-    // credential to be associated with an empty user tile.
-
-    return hr;
-}
-
-// GetFieldOptions to enable the password reveal button and touch keyboard auto-invoke in the password field.
-HRESULT CSampleCredential::GetFieldOptions(DWORD dwFieldID,
-                                           _Out_ CREDENTIAL_PROVIDER_CREDENTIAL_FIELD_OPTIONS *pcpcfo)
-{
-    *pcpcfo = CPCFO_NONE;
-
-    if (dwFieldID == SFI_PASSWORD)
-    {
-        *pcpcfo = CPCFO_ENABLE_PASSWORD_REVEAL;
-    }
-    else if (dwFieldID == SFI_TILEIMAGE)
-    {
-        *pcpcfo = CPCFO_ENABLE_TOUCH_KEYBOARD_AUTO_INVOKE;
-    }
-
-    return S_OK;
+    return E_UNEXPECTED;
 }

@@ -1,82 +1,69 @@
 //
-// THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
-// ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-// THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
-// PARTICULAR PURPOSE.
+// CSampleProvider: shows a USB key tile for each user enrolled with the
+// provisioning tool and watches for the key being plugged in.
 //
-// Copyright (c) Microsoft Corporation. All rights reserved.
+// Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
+// Corporation).
 //
-//
+// Logon behaviour
+// ---------------
+// * Key already plugged in when the lock screen / logon screen appears:
+//   nothing happens behind the curtain. When the user lifts the curtain our
+//   tile is selected and CSampleCredential::SetSelected asks for autologon,
+//   so the session opens without pressing Enter.
+// * Key plugged in while LogonUI is showing: logs on at once (one shot).
+// * No key / wrong key / blocked key: the tile stays and its status line
+//   says why; the normal password tile is still available.
 
 #include <initguid.h>
 #include "CSampleProvider.h"
 #include "CSampleCredential.h"
 #include "guid.h"
-#include <string>
-#include "USBAuthHelper.h" 
 
-bool IsTargetUser(LPCWSTR pszCurrentUsername)
+namespace
 {
-    /*HKEY hKey;
-    WCHAR szTargetUser[256] = { 0 };
-    DWORD dwSize = sizeof(szTargetUser);
-    bool bResult = false;
+    constexpr DWORD kPollIntervalMs = 500;
+    constexpr DWORD kStopWaitMs = 3000;
 
-    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"SOFTWARE\\USBLogin", 0, KEY_READ, &hKey) == ERROR_SUCCESS)
+    struct WorkerContext
     {
-        if (RegQueryValueEx(hKey, L"TargetUser", NULL, NULL, (LPBYTE)szTargetUser, &dwSize) == ERROR_SUCCESS)
-        {
-            if (_wcsicmp(szTargetUser, pszCurrentUsername) == 0)
-            {
-                bResult = true;
-            }
-        }
-        RegCloseKey(hKey);
-    }*/
-    return true;
+        CSampleProvider*            pProvider;          // AddRef'd for the thread
+        ICredentialProviderEvents*  pEvents;            // AddRef'd for the thread
+        UINT_PTR                    upAdviseContext;
+        HANDLE                      hStop;              // thread's own handle
+        volatile LONG*              pfKeyInserted;      // lives in pProvider
+    };
+
+    bool IsKeyPresent()
+    {
+        usbkey::UsbDrive drive;
+        return usbkey::FindKeyDrive(&drive);
+    }
 }
 
 CSampleProvider::CSampleProvider() :
     _cRef(1),
-    _pCredential(nullptr),
+    _cCredentials(0),
+    _fRecreateEnumeratedCredentials(false),
+    _cpus(CPUS_LOGON),
     _pCredProviderUserArray(nullptr),
-    _pCredProvEvents(nullptr),
-    _hThread(NULL),
-    _hEventStop(NULL),
-    _fRecreateEnumeratedCredentials(false), 
-    _cpus(CPUS_LOGON),                      
-    _upAdviseContext(0)                    
+    _hWorkerThread(nullptr),
+    _hWorkerStop(nullptr),
+    _fKeyInserted(0)
 {
+    ZeroMemory(_rgpCredentials, sizeof(_rgpCredentials));
     DllAddRef();
 }
 
 CSampleProvider::~CSampleProvider()
 {
-    if (_pCredential != nullptr)
-    {
-        _pCredential->Release();
-        _pCredential = nullptr;
-    }
+    _StopWorker();
+    _ReleaseEnumeratedCredentials();
     if (_pCredProviderUserArray != nullptr)
     {
         _pCredProviderUserArray->Release();
         _pCredProviderUserArray = nullptr;
     }
-
-    if (_hThread != NULL)
-    {
-        SetEvent(_hEventStop);
-        WaitForSingleObject(_hThread, 1000);
-        CloseHandle(_hThread);
-        CloseHandle(_hEventStop);
-    }
-
-    if (_pCredProvEvents != nullptr)
-    {
-        _pCredProvEvents->Release();
-        _pCredProvEvents = nullptr;
-    }
-
     DllRelease();
 }
 
@@ -84,26 +71,21 @@ HRESULT CSampleProvider::SetUsageScenario(
     CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     DWORD /*dwFlags*/)
 {
-    HRESULT hr;
     switch (cpus)
     {
     case CPUS_LOGON:
     case CPUS_UNLOCK_WORKSTATION:
         _cpus = cpus;
         _fRecreateEnumeratedCredentials = true;
-        hr = S_OK;
-        break;
+        return S_OK;
 
     case CPUS_CHANGE_PASSWORD:
     case CPUS_CREDUI:
-        hr = E_NOTIMPL;
-        break;
+        return E_NOTIMPL;
 
     default:
-        hr = E_INVALIDARG;
-        break;
+        return E_INVALIDARG;
     }
-    return hr;
 }
 
 HRESULT CSampleProvider::SetSerialization(_In_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION const* /*pcpcs*/)
@@ -115,65 +97,121 @@ HRESULT CSampleProvider::Advise(
     _In_ ICredentialProviderEvents* pcpe,
     _In_ UINT_PTR upAdviseContext)
 {
-    if (_pCredProvEvents)
+    // A second Advise without UnAdvise: stop the old watcher first.
+    _StopWorker();
+    InterlockedExchange(&_fKeyInserted, 0);
+
+    WorkerContext* pCtx = new(std::nothrow) WorkerContext();
+    if (pCtx == nullptr)
     {
-        _pCredProvEvents->Release();
+        return E_OUTOFMEMORY;
     }
 
-    _pCredProvEvents = pcpe;
-    _pCredProvEvents->AddRef();
-    _upAdviseContext = upAdviseContext;
+    HRESULT hr = S_OK;
+    _hWorkerStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (_hWorkerStop == nullptr ||
+        !DuplicateHandle(GetCurrentProcess(), _hWorkerStop, GetCurrentProcess(), &pCtx->hStop, 0, FALSE, DUPLICATE_SAME_ACCESS))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    }
 
-    _hEventStop = CreateEvent(NULL, TRUE, FALSE, NULL);
-    _hThread = CreateThread(NULL, 0, _ThreadProc, this, 0, NULL);
+    if (SUCCEEDED(hr))
+    {
+        pCtx->pProvider = this;
+        pCtx->pEvents = pcpe;
+        pCtx->upAdviseContext = upAdviseContext;
+        pCtx->pfKeyInserted = &_fKeyInserted;
+        AddRef();
+        pcpe->AddRef();
 
-    return S_OK;
+        _hWorkerThread = CreateThread(nullptr, 0, _ThreadProc, pCtx, 0, nullptr);
+        if (_hWorkerThread == nullptr)
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+            pcpe->Release();
+            Release();
+        }
+    }
+
+    if (FAILED(hr))
+    {
+        if (pCtx->hStop)
+        {
+            CloseHandle(pCtx->hStop);
+        }
+        delete pCtx;
+        if (_hWorkerStop)
+        {
+            CloseHandle(_hWorkerStop);
+            _hWorkerStop = nullptr;
+        }
+        // The tile still works without the watcher; only live updates are lost.
+        if (FAILED(hr) && hr != E_OUTOFMEMORY)
+        {
+            hr = S_OK;
+        }
+    }
+    return hr;
 }
 
 HRESULT CSampleProvider::UnAdvise()
 {
-    if (_hThread != NULL)
-    {
-        SetEvent(_hEventStop);
-        WaitForSingleObject(_hThread, 2000);
-        CloseHandle(_hThread);
-        CloseHandle(_hEventStop);
-        _hThread = NULL;
-        _hEventStop = NULL;
-    }
-
-    if (_pCredProvEvents)
-    {
-        _pCredProvEvents->Release();
-        _pCredProvEvents = nullptr;
-    }
+    _StopWorker();
     return S_OK;
+}
+
+void CSampleProvider::_StopWorker()
+{
+    if (_hWorkerThread != nullptr)
+    {
+        SetEvent(_hWorkerStop);
+        // The thread holds its own references, so if a slow drive keeps it
+        // busy past the timeout we can still go on safely.
+        WaitForSingleObject(_hWorkerThread, kStopWaitMs);
+        CloseHandle(_hWorkerThread);
+        _hWorkerThread = nullptr;
+    }
+    if (_hWorkerStop != nullptr)
+    {
+        CloseHandle(_hWorkerStop);
+        _hWorkerStop = nullptr;
+    }
 }
 
 DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
 {
-    CSampleProvider* pProvider = static_cast<CSampleProvider*>(lpParameter);
-    if (pProvider) pProvider->_WorkerThread();
-    return 0;
-}
+    WorkerContext* pCtx = static_cast<WorkerContext*>(lpParameter);
 
-void CSampleProvider::_WorkerThread()
-{
-    bool bWasPresent = IsUsbAuthDevicePresent();
+    // Pin the DLL so it cannot unload while this thread still runs its code.
+    HMODULE hSelf = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                       reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
 
-    while (WaitForSingleObject(_hEventStop, 500) == WAIT_TIMEOUT)
+    bool fWasPresent = IsKeyPresent();
+    while (WaitForSingleObject(pCtx->hStop, kPollIntervalMs) == WAIT_TIMEOUT)
     {
-        bool bIsPresent = IsUsbAuthDevicePresent();
-
-        if (bIsPresent != bWasPresent)
+        bool fIsPresent = IsKeyPresent();
+        if (fIsPresent != fWasPresent)
         {
-            bWasPresent = bIsPresent;
-            if (_pCredProvEvents)
+            fWasPresent = fIsPresent;
+            InterlockedExchange(pCtx->pfKeyInserted, fIsPresent ? 1 : 0);
+            if (WaitForSingleObject(pCtx->hStop, 0) == WAIT_TIMEOUT)
             {
-                _pCredProvEvents->CredentialsChanged(_upAdviseContext);
+                pCtx->pEvents->CredentialsChanged(pCtx->upAdviseContext);
             }
         }
     }
+
+    CloseHandle(pCtx->hStop);
+    pCtx->pEvents->Release();
+    pCtx->pProvider->Release();
+    delete pCtx;
+
+    if (hSelf)
+    {
+        FreeLibraryAndExitThread(hSelf, 0);
+    }
+    return 0;
 }
 
 HRESULT CSampleProvider::GetFieldDescriptorCount(_Out_ DWORD* pdwCount)
@@ -186,18 +224,12 @@ HRESULT CSampleProvider::GetFieldDescriptorAt(
     DWORD dwIndex,
     _Outptr_result_nullonfailure_ CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR** ppcpfd)
 {
-    HRESULT hr;
     *ppcpfd = nullptr;
-
-    if ((dwIndex < SFI_NUM_FIELDS) && ppcpfd)
+    if (dwIndex < SFI_NUM_FIELDS)
     {
-        hr = FieldDescriptorCoAllocCopy(s_rgCredProvFieldDescriptors[dwIndex], ppcpfd);
+        return FieldDescriptorCoAllocCopy(s_rgCredProvFieldDescriptors[dwIndex], ppcpfd);
     }
-    else
-    {
-        hr = E_INVALIDARG;
-    }
-    return hr;
+    return E_INVALIDARG;
 }
 
 HRESULT CSampleProvider::GetCredentialCount(
@@ -213,19 +245,34 @@ HRESULT CSampleProvider::GetCredentialCount(
     {
         _fRecreateEnumeratedCredentials = false;
         _ReleaseEnumeratedCredentials();
-        _CreateEnumeratedCredentials();
+        _EnumerateCredentials();
     }
 
-    if (_pCredential != nullptr)
+    if (_cCredentials == 0)
     {
-        *pdwCount = 1;
-        *pdwDefault = 0;
+        return S_OK;
+    }
 
-        if (IsUsbAuthDevicePresent())
+    // Default to the tile whose user the plugged-in key belongs to.
+    DWORD dwDefault = 0;
+    bool fKeyUsable = false;
+    for (DWORD i = 0; i < _cCredentials; i++)
+    {
+        if (SUCCEEDED(_rgpCredentials[i]->RefreshStatus()) && !fKeyUsable)
         {
-            *pbAutoLogonWithDefault = TRUE;
+            dwDefault = i;
+            fKeyUsable = true;
         }
     }
+
+    *pdwCount = _cCredentials;
+    *pdwDefault = dwDefault;
+
+    // Autologon here would skip the lock screen curtain, so only do it when
+    // the key was just plugged in. A key that was already there is handled
+    // by SetSelected once the curtain is lifted.
+    bool fJustInserted = InterlockedExchange(&_fKeyInserted, 0) != 0;
+    *pbAutoLogonWithDefault = (fJustInserted && fKeyUsable) ? TRUE : FALSE;
     return S_OK;
 }
 
@@ -233,14 +280,12 @@ HRESULT CSampleProvider::GetCredentialAt(
     DWORD dwIndex,
     _Outptr_result_nullonfailure_ ICredentialProviderCredential** ppcpc)
 {
-    HRESULT hr = E_INVALIDARG;
     *ppcpc = nullptr;
-
-    if ((dwIndex == 0) && ppcpc)
+    if (dwIndex < _cCredentials && _rgpCredentials[dwIndex] != nullptr)
     {
-        hr = _pCredential->QueryInterface(IID_PPV_ARGS(ppcpc));
+        return _rgpCredentials[dwIndex]->QueryInterface(IID_PPV_ARGS(ppcpc));
     }
-    return hr;
+    return E_INVALIDARG;
 }
 
 HRESULT CSampleProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
@@ -251,101 +296,65 @@ HRESULT CSampleProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
     }
     _pCredProviderUserArray = users;
     _pCredProviderUserArray->AddRef();
+    _fRecreateEnumeratedCredentials = true;
     return S_OK;
-}
-
-void CSampleProvider::_CreateEnumeratedCredentials()
-{
-    switch (_cpus)
-    {
-    case CPUS_LOGON:
-    case CPUS_UNLOCK_WORKSTATION:
-    {
-        _EnumerateCredentials();
-        break;
-    }
-    default:
-        break;
-    }
 }
 
 void CSampleProvider::_ReleaseEnumeratedCredentials()
 {
-    if (_pCredential != nullptr)
+    for (DWORD i = 0; i < _cCredentials; i++)
     {
-        _pCredential->Release();
-        _pCredential = nullptr;
+        if (_rgpCredentials[i] != nullptr)
+        {
+            _rgpCredentials[i]->Release();
+            _rgpCredentials[i] = nullptr;
+        }
     }
+    _cCredentials = 0;
 }
 
-HRESULT CSampleProvider::_EnumerateEmpty()
-{
-    return S_OK;
-}
-
-HRESULT CSampleProvider::_EnumerateEmptyTileCredential()
-{
-    return S_OK;
-}
-
+// Creates a tile only for users that were enrolled with the provisioning
+// tool (an LSA record exists for their SID).
 HRESULT CSampleProvider::_EnumerateCredentials()
 {
-    HRESULT hr = S_FALSE;
-    if (_pCredProviderUserArray != nullptr)
+    if (_pCredProviderUserArray == nullptr)
     {
-        DWORD dwUserCount;
-        hr = _pCredProviderUserArray->GetCount(&dwUserCount);
+        return S_FALSE;
+    }
 
-        if (SUCCEEDED(hr))
+    DWORD dwUserCount = 0;
+    HRESULT hr = _pCredProviderUserArray->GetCount(&dwUserCount);
+    for (DWORD i = 0; SUCCEEDED(hr) && i < dwUserCount && _cCredentials < kMaxCredentials; i++)
+    {
+        ICredentialProviderUser* pCredUser = nullptr;
+        if (FAILED(_pCredProviderUserArray->GetAt(i, &pCredUser)))
         {
-            for (DWORD i = 0; i < dwUserCount; i++)
+            continue;
+        }
+
+        PWSTR pszSid = nullptr;
+        if (SUCCEEDED(pCredUser->GetSid(&pszSid)) && pszSid && usbkey::IsEnrolled(pszSid))
+        {
+            CSampleCredential* pCredential = new(std::nothrow) CSampleCredential();
+            if (pCredential == nullptr)
             {
-                ICredentialProviderUser* pCredUser = nullptr;
-                hr = _pCredProviderUserArray->GetAt(i, &pCredUser);
-
-                if (SUCCEEDED(hr))
-                {
-                    PWSTR pszUsername = nullptr;
-                    hr = pCredUser->GetStringValue(PKEY_Identity_UserName, &pszUsername);
-
-                    if (SUCCEEDED(hr) && pszUsername)
-                    {
-                        if (IsTargetUser(pszUsername))
-                        {
-                            _pCredential = new(std::nothrow) CSampleCredential();
-                            if (_pCredential != nullptr)
-                            {
-                                hr = _pCredential->Initialize(_cpus, s_rgCredProvFieldDescriptors, s_rgFieldStatePairs, pCredUser);
-                                if (FAILED(hr))
-                                {
-                                    _pCredential->Release();
-                                    _pCredential = nullptr;
-                                }
-                                else
-                                {
-                                    hr = S_OK;
-                                }
-                            }
-                            else
-                            {
-                                hr = E_OUTOFMEMORY;
-                            }
-
-                            CoTaskMemFree(pszUsername);
-                            pCredUser->Release();
-                            break; 
-                        }
-                    }
-                    CoTaskMemFree(pszUsername);
-                }
-                pCredUser->Release();
+                hr = E_OUTOFMEMORY;
+            }
+            else if (SUCCEEDED(pCredential->Initialize(_cpus, s_rgCredProvFieldDescriptors, s_rgFieldStatePairs, pCredUser)))
+            {
+                _rgpCredentials[_cCredentials++] = pCredential;
+            }
+            else
+            {
+                pCredential->Release();
             }
         }
+        CoTaskMemFree(pszSid);
+        pCredUser->Release();
     }
     return hr;
 }
 
-// --- CSample_CreateInstance ---
 HRESULT CSample_CreateInstance(_In_ REFIID riid, _Outptr_ void** ppv)
 {
     HRESULT hr;

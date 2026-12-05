@@ -1,11 +1,9 @@
 //
-// THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
-// ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-// THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
-// PARTICULAR PURPOSE.
+// CSampleProvider: shows a USB key tile for each user enrolled with the
+// provisioning tool and watches for the key being plugged in.
 //
-// Copyright (c) Microsoft Corporation. All rights reserved.
-//
+// Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
+// Corporation).
 
 #pragma once
 
@@ -20,15 +18,15 @@ class CSampleProvider : public ICredentialProvider,
     public ICredentialProviderSetUserArray
 {
 public:
-    // IUnknown
+    // IUnknown. Atomic: the USB watcher thread holds a reference too.
     IFACEMETHODIMP_(ULONG) AddRef()
     {
-        return ++_cRef;
+        return InterlockedIncrement(&_cRef);
     }
 
     IFACEMETHODIMP_(ULONG) Release()
     {
-        long cRef = --_cRef;
+        long cRef = InterlockedDecrement(&_cRef);
         if (!cRef)
         {
             delete this;
@@ -40,8 +38,8 @@ public:
     {
         static const QITAB qit[] =
         {
-            QITABENT(CSampleProvider, ICredentialProvider), // IID_ICredentialProvider
-            QITABENT(CSampleProvider, ICredentialProviderSetUserArray), // IID_ICredentialProviderSetUserArray
+            QITABENT(CSampleProvider, ICredentialProvider),
+            QITABENT(CSampleProvider, ICredentialProviderSetUserArray),
             {0},
         };
         return QISearch(this, qit, riid, ppv);
@@ -72,24 +70,28 @@ protected:
     __override ~CSampleProvider();
 
 private:
+    static constexpr DWORD kMaxCredentials = 8;
+
     void _ReleaseEnumeratedCredentials();
-    void _CreateEnumeratedCredentials();
-    HRESULT _EnumerateEmpty();
     HRESULT _EnumerateCredentials();
-    HRESULT _EnumerateEmptyTileCredential();
+    void _StopWorker();
 
     static DWORD WINAPI _ThreadProc(LPVOID lpParameter);
-    void _WorkerThread();                                
 
 private:
-    long                                    _cRef;            // Used for reference counting.
-    CSampleCredential* _pCredential;    // SampleV2Credential
-    bool                                    _fRecreateEnumeratedCredentials;
-    CREDENTIAL_PROVIDER_USAGE_SCENARIO      _cpus;
-    ICredentialProviderUserArray* _pCredProviderUserArray;
+    long                                _cRef;
+    CSampleCredential*                  _rgpCredentials[kMaxCredentials];
+    DWORD                               _cCredentials;
+    bool                                _fRecreateEnumeratedCredentials;
+    CREDENTIAL_PROVIDER_USAGE_SCENARIO  _cpus;
+    ICredentialProviderUserArray*       _pCredProviderUserArray;
 
-    HANDLE                      _hThread;          
-    HANDLE                      _hEventStop;        
-    ICredentialProviderEvents* _pCredProvEvents;   
-    UINT_PTR                    _upAdviseContext;   
+    // USB watcher thread. It owns its own references (see _ThreadProc), so
+    // the provider can stop waiting for it without use-after-free.
+    HANDLE                              _hWorkerThread;
+    HANDLE                              _hWorkerStop;
+
+    // Set by the watcher when a key is plugged in while LogonUI is showing;
+    // consumed by GetCredentialCount to log on once without a click.
+    volatile LONG                       _fKeyInserted;
 };

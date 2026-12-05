@@ -1,0 +1,94 @@
+// UsbKey: USB key format, binding and storage shared by the credential
+// provider DLL and the provisioning tool.
+//
+// Design
+// ------
+// The USB stick never holds the password. It holds a key file with a random
+// 32-byte token and the SID of the user it was made for.
+//
+// The password is stored on the machine as LSA private data
+// ("L$UsbCredProv_<SID>"), readable only by SYSTEM and administrators.
+// It is encrypted with AES-256-GCM under
+//     K = HMAC-SHA256(token, "UsbCredProv v2" || usbSerial || SID)
+// so the stored record is useless without the stick, and a copy of the key
+// file on another stick (different hardware serial) does not decrypt.
+//
+// A record that produced a wrong-password logon is "blocked" (its record id
+// is written under HKLM\SOFTWARE\UsbCredProv\Blocked) and never submitted
+// again, so a stale key cannot lock the account out. Provisioning a new key
+// replaces the record and clears the block.
+
+#pragma once
+
+#include <windows.h>
+
+namespace usbkey
+{
+    constexpr wchar_t kKeyFileName[] = L"winlogin.key";
+    constexpr DWORD kTokenBytes = 32;
+    constexpr DWORD kRecordIdBytes = 16;
+    constexpr DWORD kMaxSidChars = 184;        // SECURITY_MAX_SID_STRING_CHARACTERS
+    constexpr DWORD kMaxSerialChars = 128;
+    constexpr DWORD kMaxPasswordChars = 256;
+
+    // HRESULTs specific to the USB key.
+    constexpr HRESULT E_USBKEY_NO_DEVICE      = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0201); // no stick with a key file
+    constexpr HRESULT E_USBKEY_BAD_FILE       = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0202); // key file corrupt / wrong version
+    constexpr HRESULT E_USBKEY_OTHER_USER     = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0203); // key made for another user
+    constexpr HRESULT E_USBKEY_NO_SERIAL      = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0204); // stick reports no hardware serial
+    constexpr HRESULT E_USBKEY_NOT_ENROLLED   = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0205); // no record for this user on this PC
+    constexpr HRESULT E_USBKEY_MISMATCH       = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0206); // record does not open: other stick / copy / replaced key
+    constexpr HRESULT E_USBKEY_BLOCKED        = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0207); // record failed a logon before
+
+    struct KeyFile
+    {
+        WCHAR szSid[kMaxSidChars];
+        BYTE  token[kTokenBytes];
+    };
+
+    struct UsbDrive
+    {
+        WCHAR szRoot[4];                    // L"E:\\"
+        WCHAR szSerial[kMaxSerialChars];    // empty if the device reports none
+    };
+
+    // Lists removable drives and USB-attached fixed drives, at most cMax.
+    DWORD EnumerateUsbDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax);
+
+    // Reads the storage device's hardware serial number for a drive root.
+    HRESULT GetDriveSerial(_In_ PCWSTR pszRoot, _Out_writes_(cchSerial) PWSTR pszSerial, DWORD cchSerial);
+
+    // Finds the first USB drive holding a key file. Fills pDrive on success.
+    bool FindKeyDrive(_Out_ UsbDrive* pDrive);
+
+    HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey);
+
+    // Writes the key file to a temporary name and flushes it. Call
+    // CommitKeyFile after the LSA record is stored.
+    HRESULT WriteKeyFileTemp(_In_ PCWSTR pszRoot, _In_ const KeyFile& key);
+    HRESULT CommitKeyFile(_In_ PCWSTR pszRoot);
+    void    DiscardKeyFileTemp(_In_ PCWSTR pszRoot);
+
+    HRESULT NewKey(_In_ PCWSTR pszSid, _Out_ KeyFile* pKey);
+
+    // Encrypts pszPassword into an LSA record and stores it (needs admin).
+    HRESULT StoreRecord(_In_ const KeyFile& key, _In_ PCWSTR pszSerial, _In_ PCWSTR pszPassword);
+    HRESULT DeleteRecord(_In_ PCWSTR pszSid);
+    bool    IsEnrolled(_In_ PCWSTR pszSid);
+
+    // Finds the stick, checks it belongs to pszSid, opens the record.
+    // On success *ppszPassword is CoTaskMemAlloc'd; wipe it with
+    // FreePassword. pRecordId (optional) receives the record id, for Block.
+    HRESULT UnlockPassword(_In_ PCWSTR pszSid,
+                           _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                           _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId);
+
+    // Same checks as UnlockPassword without keeping the password.
+    HRESULT CheckKey(_In_ PCWSTR pszSid);
+
+    void FreePassword(_In_opt_ PWSTR pszPassword);
+
+    // Marks a record as failed so it is never submitted again.
+    HRESULT BlockRecord(_In_ PCWSTR pszSid, _In_reads_bytes_(kRecordIdBytes) const BYTE* pRecordId);
+    HRESULT ClearBlock(_In_ PCWSTR pszSid);
+}

@@ -1,17 +1,8 @@
 //
-// THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
-// ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-// THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
-// PARTICULAR PURPOSE.
+// CSampleCredential: one USB key tile for one enrolled user.
 //
-// Copyright (c) Microsoft Corporation. All rights reserved.
-//
-// CSampleCredential is our implementation of ICredentialProviderCredential.
-// ICredentialProviderCredential is what LogonUI uses to let a credential
-// provider specify what a user tile looks like and then tell it what the
-// user has entered into the tile.  ICredentialProviderCredential is also
-// responsible for packaging up the users credentials into a buffer that
-// LogonUI then sends on to LSA.
+// Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
+// Corporation), reduced to what the USB key login needs.
 
 #pragma once
 
@@ -22,21 +13,20 @@
 #include "common.h"
 #include "dll.h"
 #include "resource.h"
-#include "USBAuthHelper.h"
-#include <winerror.h>
+#include "../../../shared/UsbKey.h"
 
-class CSampleCredential : public ICredentialProviderCredential2, ICredentialProviderCredentialWithFieldOptions
+class CSampleCredential : public ICredentialProviderCredential2
 {
 public:
     // IUnknown
     IFACEMETHODIMP_(ULONG) AddRef()
     {
-        return ++_cRef;
+        return InterlockedIncrement(&_cRef);
     }
 
     IFACEMETHODIMP_(ULONG) Release()
     {
-        long cRef = --_cRef;
+        long cRef = InterlockedDecrement(&_cRef);
         if (!cRef)
         {
             delete this;
@@ -48,14 +38,14 @@ public:
     {
         static const QITAB qit[] =
         {
-            QITABENT(CSampleCredential, ICredentialProviderCredential), // IID_ICredentialProviderCredential
-            QITABENT(CSampleCredential, ICredentialProviderCredential2), // IID_ICredentialProviderCredential2
-            QITABENT(CSampleCredential, ICredentialProviderCredentialWithFieldOptions), //IID_ICredentialProviderCredentialWithFieldOptions
+            QITABENT(CSampleCredential, ICredentialProviderCredential),
+            QITABENT(CSampleCredential, ICredentialProviderCredential2),
             {0},
         };
         return QISearch(this, qit, riid, ppv);
     }
-  public:
+
+public:
     // ICredentialProviderCredential
     IFACEMETHODIMP Advise(_In_ ICredentialProviderCredentialEvents *pcpce);
     IFACEMETHODIMP UnAdvise();
@@ -88,35 +78,38 @@ public:
                                 _Outptr_result_maybenull_ PWSTR *ppwszOptionalStatusText,
                                 _Out_ CREDENTIAL_PROVIDER_STATUS_ICON *pcpsiOptionalStatusIcon);
 
-
     // ICredentialProviderCredential2
     IFACEMETHODIMP GetUserSid(_Outptr_result_nullonfailure_ PWSTR *ppszSid);
 
-    // ICredentialProviderCredentialWithFieldOptions
-    IFACEMETHODIMP GetFieldOptions(DWORD dwFieldID,
-                                   _Out_ CREDENTIAL_PROVIDER_CREDENTIAL_FIELD_OPTIONS *pcpcfo);
-
-  public:
+public:
     HRESULT Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
                        _In_ CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR const *rgcpfd,
                        _In_ FIELD_STATE_PAIR const *rgfsp,
                        _In_ ICredentialProviderUser *pcpUser);
     CSampleCredential();
 
-  private:
+    // Checks the USB key for this user and updates the status line.
+    // Returns S_OK when the key is usable, a usbkey::E_USBKEY_* otherwise.
+    HRESULT RefreshStatus();
 
+    PCWSTR UserSid() const { return _pszUserSid; }
+
+private:
     virtual ~CSampleCredential();
+    void _SetStatus(_In_ PCWSTR pszStatus);
+
     long                                    _cRef;
-    CREDENTIAL_PROVIDER_USAGE_SCENARIO      _cpus;                                          // The usage scenario for which we were enumerated.
-    CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR    _rgCredProvFieldDescriptors[SFI_NUM_FIELDS];    // An array holding the type and name of each field in the tile.
-    FIELD_STATE_PAIR                        _rgFieldStatePairs[SFI_NUM_FIELDS];             // An array holding the state of each field in the tile.
-    PWSTR                                   _rgFieldStrings[SFI_NUM_FIELDS];                // An array holding the string value of each field. This is different from the name of the field held in _rgCredProvFieldDescriptors.
+    CREDENTIAL_PROVIDER_USAGE_SCENARIO      _cpus;
+    CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR    _rgCredProvFieldDescriptors[SFI_NUM_FIELDS];
+    FIELD_STATE_PAIR                        _rgFieldStatePairs[SFI_NUM_FIELDS];
+    PWSTR                                   _rgFieldStrings[SFI_NUM_FIELDS];
     PWSTR                                   _pszUserSid;
-    PWSTR                                   _pszQualifiedUserName;                          // The user name that's used to pack the authentication buffer
-    ICredentialProviderCredentialEvents2*    _pCredProvCredentialEvents;                    // Used to update fields.
-                                                                                            // CredentialEvents2 for Begin and EndFieldUpdates.
-    BOOL                                    _fChecked;                                      // Tracks the state of our checkbox.
-    DWORD                                   _dwComboIndex;                                  // Tracks the current index of our combobox.
-    bool                                    _fShowControls;                                 // Tracks the state of our show/hide controls link.
-    bool                                    _fIsLocalUser;                                  // If the cred prov is assosiating with a local user tile
+    PWSTR                                   _pszQualifiedUserName;
+    ICredentialProviderCredentialEvents2*   _pCredProvCredentialEvents;
+    bool                                    _fIsLocalUser;
+
+    // Set by GetSerialization, consumed by ReportResult: the record that was
+    // just submitted, so a wrong-password result can block it.
+    bool                                    _fRecordSubmitted;
+    BYTE                                    _rgbSubmittedRecordId[usbkey::kRecordIdBytes];
 };
