@@ -33,11 +33,11 @@
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [x] İsim: StickIn (TR arayüzde Takgir). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
-- [ ] Dil: Windows dili Türkçeyse TR, değilse EN; ayar ile değiştirilebilir.
-- [ ] Erken tuş: kilitlenirken ekran uzun süre siyah kalırsa ve kullanıcı tile yüklenmeden tuşa basarsa perde
-      kalkıyor ama otomatik giriş olmuyor (giriş, tile'a bağlanmadan önceki tuşu saymıyor). Bir kez görüldü
-      (kurulumdan hemen sonraki ilk kilitleme); o durumda klavye odağı hiçbir düğmede değildi, Enter işe yaramadı.
-      Yeniden üretip trace ile incelenmeli.
+- [x] Erken tuş: kurulumdan sonraki ilk kilitlemede LogonUI ~10 sn geç açılıyor; o sırada basılan tuş perdeyi
+      kaldırıyor ama Win+L'den ayırt edilemediği için otomatik giriş olmuyor (trace: SetSelected userLifted=0,
+      sonra çağrı yok). Çözüm: giriş düğmesi odaklı, Enter/Space ile giriş yapılır (VM'de doğrulandı).
+- [x] Dil: Türkçe/İngilizce, `HKLM\SOFTWARE\StickIn\Language` veya Windows dili; `StickInKey.exe` [3] /
+      `--language auto|en|tr`. Kilit ekranı, tool ve kurulum VM'de iki dilde doğrulandı.
 - [ ] Win32 yapılandırmalarını kaldır veya CI'a ekle (şu an sadece x64 derleniyor).
 - [ ] Release workflow: tag push → GitHub Release'e DLL + exe.
 - [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).

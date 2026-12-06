@@ -21,6 +21,7 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 |---|---|
 | Açılışta veya Win+L'de USB takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
+| Perde, tile yüklenmeden kaldırıldı (ör. kurulumdan sonraki ilk kilitlemede yavaş açılış) | Otomatik giriş olmaz; giriş düğmesi odaklıdır, Enter veya Space ile girilir. |
 | Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
 | USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
@@ -55,6 +56,13 @@ Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
 
 İz kaydı: `HKLM\SOFTWARE\StickIn` altında `Trace` (DWORD) = 1 ise çağrı sırası
 `C:\ProgramData\StickIn\trace.log` dosyasına yazılır (parola yazılmaz).
+
+## Dil
+
+Kilit ekranı, `StickInKey.exe` ve kurulum Türkçe veya İngilizce. Varsayılan Windows dilidir (Türkçe ise Türkçe, değilse
+İngilizce). Değiştirmek için `StickInKey.exe` → `[3] Language / Dil`, ya da yönetici olarak
+`StickInKey.exe --language tr|en|auto`. Ayar `HKLM\SOFTWARE\StickIn\Language` değerinde durur; kilit ekranı bir sonraki
+kilitlemede kullanır.
 
 ## Derleme
 
