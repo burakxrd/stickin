@@ -18,7 +18,6 @@
 #include <initguid.h>
 #include <windows.h>
 #include <cfgmgr32.h>
-#include <ntddstor.h>
 #include "StickInProvider.h"
 #include "StickInCredential.h"
 #include "guid.h"
@@ -36,6 +35,10 @@ namespace
     constexpr DWORD kIdlePollMs = 5000;
     constexpr DWORD kNoNotificationPollMs = 500; // when the PnP registration fails
     constexpr DWORD kStopWaitMs = 3000;
+
+    // GUID_DEVINTERFACE_VOLUME. Not taken from ntddstor.h: with initguid.h
+    // that header defines its GUIDs twice.
+    constexpr GUID kVolumeInterface = { 0x53f5630d, 0xb6bf, 0x11d0, { 0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b } };
 
     // Runs on a system thread pool thread; only signals the watcher.
     DWORD CALLBACK OnVolumeChange(HCMNOTIFICATION, PVOID pContext, CM_NOTIFY_ACTION action,
@@ -219,7 +222,7 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     CM_NOTIFY_FILTER filter = {};
     filter.cbSize = sizeof(filter);
     filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;
-    filter.u.DeviceInterface.ClassGuid = GUID_DEVINTERFACE_VOLUME;
+    filter.u.DeviceInterface.ClassGuid = kVolumeInterface;
     HCMNOTIFICATION hNotify = nullptr;
     CONFIGRET cr = CM_Register_Notification(&filter, pShared->hDevice, OnVolumeChange, &hNotify);
     if (cr != CR_SUCCESS)
