@@ -122,4 +122,5 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
    - [x] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
    - [x] Anahtarı olan yerel hesabı Microsoft hesabına bağla: tile "sadece yerel hesaplar" diyor, otomatik giriş yok,
          "Giriş"e basınca parola gönderilmiyor (yeni 4625 yok), PIN ile giriş çalışıyor, tool anahtar oluşturmayı reddediyor.
-   - [ ] Yerel hesap + Windows Hello PIN: varsayılan tile hangisi, perde kalkınca otomatik giriş, PIN yedek yolu.
+   - [x] Yerel hesap + Windows Hello PIN: PIN'le girilmiş olsa da kilitte bizim tile varsayılan, perde kalkınca
+         otomatik giriş; PIN seçiliyken USB takılınca giriş; USB yokken "Oturum açma seçenekleri"nde PIN ve parola duruyor.

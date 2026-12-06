@@ -34,7 +34,7 @@ namespace
         case S_OK:
             return L"USB anahtar hazır.";
         case usbkey::E_USBKEY_NO_DEVICE:
-            return L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden parolayla girin.";
+            return L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.";
         case usbkey::E_USBKEY_BAD_FILE:
             return L"USB'deki anahtar dosyası bozuk. ProvisioningTool ile yeniden oluşturun.";
         case usbkey::E_USBKEY_OTHER_USER:
@@ -49,7 +49,7 @@ namespace
             return L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.";
         case usbkey::E_USBKEY_UNSUPPORTED_ACCOUNT:
             return L"Bu hesap Microsoft, iş veya okul hesabı. USB anahtar sadece yerel hesaplarla çalışır; "
-                   L"\"Oturum açma seçenekleri\"nden parolayla girin.";
+                   L"\"Oturum açma seçenekleri\"nden PIN veya parolayla girin.";
         case usbkey::E_USBKEY_BLOCKED:
             return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
                    L"anahtar devre dışı. ProvisioningTool ile yeniden kaydedin.";
