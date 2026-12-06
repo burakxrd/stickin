@@ -492,10 +492,16 @@ DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
     return cFound;
 }
 
-bool IsAnyKeyPresent()
+DWORD KeyDriveMask()
 {
-    UsbDrive drive;
-    return FindKeyDrives(&drive, 1) > 0;
+    UsbDrive drives[26];
+    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
+    DWORD mask = 0;
+    for (DWORD i = 0; i < cDrives; i++)
+    {
+        mask |= 1u << (drives[i].szRoot[0] - L'A');
+    }
+    return mask;
 }
 
 HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
@@ -733,46 +739,10 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
         return E_USBKEY_NO_DEVICE;
     }
 
-    // Use the stick whose key file names this user; several may be plugged in.
-    KeyFile key;
-    const UsbDrive* pDrive = nullptr;
-    HRESULT hr = E_USBKEY_OTHER_USER;
-    for (DWORD i = 0; i < cDrives && pDrive == nullptr; i++)
-    {
-        HRESULT hrRead = ReadKeyFile(drives[i].szRoot, &key);
-        if (SUCCEEDED(hrRead) && CompareStringOrdinal(key.szSid, -1, pszSid, -1, TRUE) == CSTR_EQUAL)
-        {
-            pDrive = &drives[i];
-            hr = S_OK;
-        }
-        else if (FAILED(hrRead) && hr == E_USBKEY_OTHER_USER)
-        {
-            hr = hrRead; // report a broken file over "other user"
-        }
-    }
-    if (pDrive == nullptr)
-    {
-        SecureZeroMemory(&key, sizeof(key));
-        return hr;
-    }
-    const UsbDrive& drive = *pDrive;
-
     BYTE record[kMaxRecordBytes];
     DWORD cbRecord = 0;
     DWORD cbCt = 0;
-    BYTE aesKey[kAesKeyBytes] = {};
-    BYTE aad[kMaxAadBytes];
-    DWORD cbAad = 0;
-    WCHAR szPassword[kMaxPasswordChars + 1] = {};
-
-    if (drive.szSerial[0] == L'\0')
-    {
-        hr = E_USBKEY_NO_SERIAL;
-    }
-    if (SUCCEEDED(hr))
-    {
-        hr = LoadRecord(pszSid, record, sizeof(record), &cbRecord);
-    }
+    HRESULT hr = LoadRecord(pszSid, record, sizeof(record), &cbRecord);
     if (SUCCEEDED(hr))
     {
         hr = ParseRecord(record, cbRecord, &cbCt);
@@ -781,20 +751,67 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
     {
         hr = E_USBKEY_BLOCKED;
     }
-    if (SUCCEEDED(hr))
-    {
-        hr = DeriveKey(key, drive.szSerial, aesKey);
-    }
+
+    BYTE aad[kMaxAadBytes];
+    DWORD cbAad = 0;
     if (SUCCEEDED(hr))
     {
         hr = BuildAad(record, pszSid, aad, sizeof(aad), &cbAad);
     }
-    if (SUCCEEDED(hr))
+    if (FAILED(hr))
     {
-        hr = AesGcm(false, aesKey, record + kOffNonce, aad, cbAad,
-                    record + kHeaderBytes, cbCt,
-                    reinterpret_cast<BYTE*>(szPassword), record + kOffTag);
+        SecureZeroMemory(record, sizeof(record));
+        return hr;
     }
+
+    // Several sticks may be plugged in, including copies of this user's key
+    // file on other sticks. Try every stick whose key file names this user
+    // and use the first one that opens the record.
+    KeyFile key;
+    BYTE aesKey[kAesKeyBytes] = {};
+    WCHAR szPassword[kMaxPasswordChars + 1] = {};
+    HRESULT hrBest = E_USBKEY_OTHER_USER;   // reported if nothing opens
+    bool fOpened = false;
+    for (DWORD i = 0; i < cDrives && !fOpened; i++)
+    {
+        HRESULT hrTry = ReadKeyFile(drives[i].szRoot, &key);
+        if (SUCCEEDED(hrTry) && CompareStringOrdinal(key.szSid, -1, pszSid, -1, TRUE) != CSTR_EQUAL)
+        {
+            hrTry = E_USBKEY_OTHER_USER;
+        }
+        else if (SUCCEEDED(hrTry) && drives[i].szSerial[0] == L'\0')
+        {
+            hrTry = E_USBKEY_NO_SERIAL;
+        }
+        if (SUCCEEDED(hrTry))
+        {
+            hrTry = DeriveKey(key, drives[i].szSerial, aesKey);
+        }
+        if (SUCCEEDED(hrTry))
+        {
+            hrTry = AesGcm(false, aesKey, record + kOffNonce, aad, cbAad,
+                           record + kHeaderBytes, cbCt,
+                           reinterpret_cast<BYTE*>(szPassword), record + kOffTag);
+        }
+        SecureZeroMemory(&key, sizeof(key));
+        SecureZeroMemory(aesKey, sizeof(aesKey));
+
+        if (SUCCEEDED(hrTry))
+        {
+            fOpened = true;
+        }
+        else if (hrBest == E_USBKEY_OTHER_USER)
+        {
+            // A stick that names this user beats "other user"; a corrupt file too.
+            hrBest = hrTry;
+        }
+        else if (hrTry == E_USBKEY_MISMATCH)
+        {
+            hrBest = hrTry;
+        }
+    }
+
+    hr = fOpened ? S_OK : hrBest;
     if (SUCCEEDED(hr))
     {
         size_t cch = cbCt / sizeof(WCHAR);
@@ -815,9 +832,7 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
         }
     }
 
-    SecureZeroMemory(&key, sizeof(key));
     SecureZeroMemory(record, sizeof(record));
-    SecureZeroMemory(aesKey, sizeof(aesKey));
     SecureZeroMemory(szPassword, sizeof(szPassword));
     return hr;
 }

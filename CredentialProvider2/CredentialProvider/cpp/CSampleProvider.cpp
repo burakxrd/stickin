@@ -190,7 +190,7 @@ DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                        reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
 
-    bool fWasPresent = usbkey::IsAnyKeyPresent();
+    DWORD dwWasMask = usbkey::KeyDriveMask();
     HANDLE rgh[] = { pShared->hStop, pShared->hWake };
     for (;;)
     {
@@ -206,12 +206,15 @@ DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
         {
             break; // stop requested (or wait failed)
         }
-        bool fIsPresent = usbkey::IsAnyKeyPresent();
-        if (fIsPresent != fWasPresent)
+        // Watch the set of key sticks, not just "any": a second stick
+        // (e.g. the original next to a copy) must count as an insertion.
+        DWORD dwMask = usbkey::KeyDriveMask();
+        if (dwMask != dwWasMask)
         {
-            fWasPresent = fIsPresent;
-            Trace(L"W key %s", fIsPresent ? L"inserted" : L"removed");
-            InterlockedExchange(&pShared->fKeyInserted, fIsPresent ? 1 : 0);
+            bool fAdded = (dwMask & ~dwWasMask) != 0;
+            dwWasMask = dwMask;
+            Trace(L"W key drives 0x%lx %s", dwMask, fAdded ? L"(added)" : L"(removed)");
+            InterlockedExchange(&pShared->fKeyInserted, fAdded ? 1 : 0);
             if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
                 pEvents->CredentialsChanged(pShared->upAdviseContext);

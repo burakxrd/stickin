@@ -61,8 +61,8 @@ namespace usbkey
     // Finds USB drives holding a key file, at most cMax. Returns the count.
     DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax);
 
-    // True if any USB drive holds a key file.
-    bool IsAnyKeyPresent();
+    // Bit n set if drive letter 'A'+n is a USB drive holding a key file.
+    DWORD KeyDriveMask();
 
     HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey);
 
