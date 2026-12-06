@@ -1,5 +1,6 @@
-// Tests for shared/UsbKey: account type detection, key file format and the
-// encrypted LSA record (bound to the stick serial and the user's SID).
+// Tests for src/shared: account type detection, key file format, the
+// encrypted LSA record (bound to the stick serial and the user's SID) and
+// the language setting.
 //
 // Runs on a Windows machine as administrator (CI runners are). It creates a
 // temporary local user and LSA record and removes them at the end. Folders
@@ -17,6 +18,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../src/shared/Lang.h"
 #include "../src/shared/UsbKey.h"
 
 #pragma comment(lib, "netapi32.lib")
@@ -41,6 +43,28 @@ namespace
                     static_cast<unsigned long>(hrGot), static_cast<unsigned long>(hrWant));
         }
         Check(hrGot == hrWant, pszName);
+    }
+
+    // The language setting round-trips and wins over the Windows language.
+    // Restores whatever was set before.
+    void TestLanguage()
+    {
+        lang::Setting before = lang::GetSetting();
+
+        CheckHr(lang::SetSetting(lang::Setting::Turkish), S_OK, L"language: set Turkish");
+        Check(lang::GetSetting() == lang::Setting::Turkish && lang::IsTurkish(), L"language: Turkish is used");
+        Check(wcscmp(lang::Tx(L"a", L"b"), L"b") == 0, L"language: Tx picks Turkish");
+
+        CheckHr(lang::SetSetting(lang::Setting::English), S_OK, L"language: set English");
+        Check(lang::GetSetting() == lang::Setting::English && !lang::IsTurkish(), L"language: English is used");
+
+        CheckHr(lang::SetSetting(lang::Setting::Auto), S_OK, L"language: set Auto");
+        Check(lang::GetSetting() == lang::Setting::Auto, L"language: Auto deletes the value");
+        Check(lang::IsTurkish() == (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_TURKISH),
+              L"language: Auto follows Windows");
+        CheckHr(lang::SetSetting(lang::Setting::Auto), S_OK, L"language: Auto twice is fine");
+
+        lang::SetSetting(before);
     }
 
     constexpr wchar_t kTestUser[] = L"ucp_test_user";
@@ -313,6 +337,7 @@ int wmain()
     }
     wprintf(L"test user %s  SID %s\n", kTestUser, szSid);
 
+    TestLanguage();
     TestAccountKinds(szSid);
     TestKeyFile(szBase, szSid);
     TestRecord(szBase, szSid);

@@ -28,6 +28,7 @@
     <ClInclude Include="helpers.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="..\shared\UsbKey.h" />
+    <ClInclude Include="..\shared\Lang.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="StickInCredential.cpp" />
@@ -37,6 +38,7 @@
     <ClCompile Include="Trace.cpp" />
     <ClCompile Include="helpers.cpp" />
     <ClCompile Include="..\shared\UsbKey.cpp" />
+    <ClCompile Include="..\shared\Lang.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="resources.rc" />

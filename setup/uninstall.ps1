@@ -1,4 +1,4 @@
-# Removes the USB key credential provider.
+﻿# Removes the USB key credential provider.
 #
 # Run through Uninstall.cmd (it asks for administrator rights). Removes the
 # stored USB login records of all users, the registration and the DLL. The
@@ -16,30 +16,37 @@ $StateKey    = 'HKLM:\SOFTWARE\StickIn'
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
 
+# Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
+# StickInKey.exe changes it (menu [3] or --language auto|en|tr).
+$Lang = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\StickIn' -Name Language -ErrorAction SilentlyContinue).Language
+$Turkish = if ($Lang -eq 'tr') { $true } elseif ($Lang -eq 'en') { $false } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'tr' }
+function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } else { $English } }
+
 function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
 function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
 
 try {
-    Write-Host "$ProductName uninstall" -ForegroundColor White
-    Write-Host ('-' * ("$ProductName uninstall".Length))
+    $title = T 'StickIn uninstall' 'Takgir kaldırma'
+    Write-Host $title -ForegroundColor White
+    Write-Host ('-' * $title.Length)
 
-    $answer = (Read-Host 'Remove USB key login from this PC? [y/N]').Trim().ToLowerInvariant()
+    $answer = (Read-Host (T 'Remove USB key login from this PC? [y/N]' 'USB anahtarla giriş bu bilgisayardan kaldırılsın mı? [e/H]')).Trim().ToLowerInvariant()
     if ($answer -notin @('y', 'yes', 'e', 'evet')) {
-        Write-Host 'Nothing was changed.'
+        Write-Host (T 'Nothing was changed.' 'Hiçbir şey değiştirilmedi.')
         exit 1
     }
 
-    Write-Step 'Stored passwords'
+    Write-Step (T 'Stored passwords' 'Saklanan parolalar')
     $tool = Join-Path $Here 'StickInKey.exe'
     if (Test-Path -LiteralPath $tool) {
         & $tool --remove-all
-        if ($LASTEXITCODE -ne 0) { Write-Warn 'Some records could not be removed (see above).' }
+        if ($LASTEXITCODE -ne 0) { Write-Warn (T 'Some records could not be removed (see above).' 'Bazı kayıtlar silinemedi (yukarıya bakın).') }
     } else {
-        Write-Warn 'StickInKey.exe is missing next to this script; stored records were not removed.'
+        Write-Warn (T 'StickInKey.exe is missing next to this script; stored records were not removed.' 'StickInKey.exe bu dosyanın yanında yok; saklanan kayıtlar silinmedi.')
     }
 
-    Write-Step 'Registration'
+    Write-Step (T 'Registration' 'Kayıt')
     foreach ($clsid in $Clsids) {
         foreach ($key in @("$CpRoot\$clsid", "$ClsidRoot\$clsid")) {
             if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse -Force }
@@ -47,9 +54,9 @@ try {
     }
     if (Test-Path -LiteralPath "$StateKey\Blocked") { Remove-Item -LiteralPath "$StateKey\Blocked" -Recurse -Force }
     Remove-ItemProperty -LiteralPath $StateKey -Name Trace -ErrorAction SilentlyContinue
-    Write-Ok 'The sign-in option is removed.'
+    Write-Ok (T 'The sign-in option is removed.' 'Oturum açma seçeneği kaldırıldı.')
 
-    Write-Step 'Files'
+    Write-Step (T 'Files' 'Dosyalar')
     $target = Join-Path $env:SystemRoot "System32\$DllName"
     $oldDll = Join-Path $env:SystemRoot "System32\$OldDllName"
     foreach ($file in @($target, "$target.old", $oldDll)) {
@@ -57,15 +64,15 @@ try {
             try {
                 Remove-Item -LiteralPath $file -Force
             } catch {
-                Write-Warn "$file is in use; it is no longer registered and can be deleted after a restart."
+                Write-Warn ((T "{0} is in use; it is no longer registered and can be deleted after a restart." "{0} kullanımda; artık kayıtlı değil, yeniden başlattıktan sonra silinebilir.") -f $file)
             }
         }
     }
     Remove-Item -LiteralPath (Join-Path $env:ProgramData 'StickIn') -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Ok 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.'
+    Write-Ok (T 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.' 'Bitti. USB bellekteki winlogin.key dosyası artık işe yaramaz, silebilirsiniz.')
     exit 0
 } catch {
     Write-Host ''
-    Write-Host "Uninstall failed: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ((T "Uninstall failed: {0}" "Kaldırma başarısız: {0}") -f $_.Exception.Message) -ForegroundColor Red
     exit 1
 }

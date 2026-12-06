@@ -133,9 +133,11 @@
   <ItemGroup>
     <ClCompile Include="StickInKey.cpp" />
     <ClCompile Include="..\shared\UsbKey.cpp" />
+    <ClCompile Include="..\shared\Lang.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\UsbKey.h" />
+    <ClInclude Include="..\shared\Lang.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

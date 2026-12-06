@@ -1,4 +1,4 @@
-# Installs StickIn, the USB key sign-in option.
+﻿# Installs StickIn, the USB key sign-in option.
 #
 # Run through Install.cmd (it asks for administrator rights). Steps:
 #   1. Creates a System Restore point, once per PC: a later install or update
@@ -19,6 +19,12 @@ $SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
 
+# Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
+# StickInKey.exe changes it (menu [3] or --language auto|en|tr).
+$Lang = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\StickIn' -Name Language -ErrorAction SilentlyContinue).Language
+$Turkish = if ($Lang -eq 'tr') { $true } elseif ($Lang -eq 'en') { $false } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'tr' }
+function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } else { $English } }
+
 function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
 function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
@@ -26,12 +32,12 @@ function Write-Info([string]$Text) { Write-Host "   $Text" }
 
 # Yes/no question; Enter takes the default.
 function Ask([string]$Question, [bool]$Default) {
-    $hint = if ($Default) { '[Y/n]' } else { '[y/N]' }
+    $hint = if ($Default) { T '[Y/n]' '[E/h]' } else { T '[y/N]' '[e/H]' }
     while ($true) {
         $answer = (Read-Host "   $Question $hint").Trim().ToLowerInvariant()
         if ($answer -eq '') { return $Default }
         if ($answer -in @('y', 'yes', 'e', 'evet')) { return $true }
-        if ($answer -in @('n', 'no', 'h', 'hayir')) { return $false }
+        if ($answer -in @('n', 'no', 'h', 'hayir', 'hayır')) { return $false }
     }
 }
 
@@ -43,28 +49,28 @@ function Test-SystemRestoreOn {
 # Creates the restore point unless one was made before. Returns $false if
 # the user chose to stop.
 function New-RestorePointOnce {
-    Write-Step 'Restore point'
+    Write-Step (T 'Restore point' 'Geri yükleme noktası')
 
     $done = Get-ItemProperty -LiteralPath $StateKey -Name RestorePointCreated -ErrorAction SilentlyContinue
     if ($done) {
-        Write-Ok "A restore point was already created on $($done.RestorePointCreated). Not creating another."
+        Write-Ok ((T "A restore point was already created on {0}. Not creating another." "Geri yükleme noktası {0} tarihinde zaten oluşturuldu. Yenisi oluşturulmuyor.") -f $done.RestorePointCreated)
         return $true
     }
 
-    Write-Info 'A sign-in component runs on the lock screen. If anything goes wrong, a restore point'
-    Write-Info 'lets you undo the install from the Windows recovery screen.'
+    Write-Info (T 'A sign-in component runs on the lock screen. If anything goes wrong, a restore point' 'Kilit ekranında bir oturum açma bileşeni çalışacak. Bir sorun çıkarsa geri yükleme noktası')
+    Write-Info (T 'lets you undo the install from the Windows recovery screen.' 'kurulumu Windows kurtarma ekranından geri almanızı sağlar.')
 
     if (-not (Test-SystemRestoreOn)) {
-        Write-Warn "System Restore is turned off on this PC."
-        if (-not (Ask "Turn on System Restore for drive $env:SystemDrive and create a restore point?" $true)) {
-            return (Ask 'Install without a restore point?' $false)
+        Write-Warn (T "System Restore is turned off on this PC." "Bu bilgisayarda Sistem Geri Yükleme kapalı.")
+        if (-not (Ask ((T "Turn on System Restore for drive {0} and create a restore point?" "{0} sürücüsü için Sistem Geri Yükleme açılıp geri yükleme noktası oluşturulsun mu?") -f $env:SystemDrive) $true)) {
+            return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
         }
         try {
             Enable-ComputerRestore -Drive "$env:SystemDrive\"
-            Write-Ok "System Restore turned on for $env:SystemDrive."
+            Write-Ok ((T "System Restore turned on for {0}." "{0} için Sistem Geri Yükleme açıldı.") -f $env:SystemDrive)
         } catch {
-            Write-Warn "Could not turn on System Restore: $($_.Exception.Message)"
-            return (Ask 'Install without a restore point?' $false)
+            Write-Warn ((T "Could not turn on System Restore: {0}" "Sistem Geri Yükleme açılamadı: {0}") -f $_.Exception.Message)
+            return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
         }
     }
 
@@ -75,7 +81,7 @@ function New-RestorePointOnce {
     $failure = $null
     try {
         Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value 0 -Type DWord
-        Write-Info 'Creating the restore point. This can take a minute...'
+        Write-Info (T 'Creating the restore point. This can take a minute...' 'Geri yükleme noktası oluşturuluyor. Bu bir dakika sürebilir...')
         Checkpoint-Computer -Description $description -RestorePointType APPLICATION_INSTALL -WarningAction SilentlyContinue
     } catch {
         $failure = $_.Exception.Message
@@ -96,21 +102,21 @@ function New-RestorePointOnce {
         $created = Get-Date -Format 'yyyy-MM-dd HH:mm'
         Set-ItemProperty -LiteralPath $StateKey -Name RestorePointCreated -Value $created
         Set-ItemProperty -LiteralPath $StateKey -Name RestorePointSequence -Value ([int]$point.SequenceNumber) -Type DWord
-        Write-Ok "Restore point created: `"$description`" ($created)."
+        Write-Ok ((T "Restore point created: `"{0}`" ({1})." "Geri yükleme noktası oluşturuldu: `"{0}`" ({1}).") -f $description, $created)
         return $true
     }
 
-    if ($failure) { Write-Warn "Could not create a restore point: $failure" }
-    else          { Write-Warn 'Windows did not create a restore point.' }
-    return (Ask 'Install without a restore point?' $false)
+    if ($failure) { Write-Warn ((T "Could not create a restore point: {0}" "Geri yükleme noktası oluşturulamadı: {0}") -f $failure) }
+    else          { Write-Warn (T 'Windows did not create a restore point.' 'Windows geri yükleme noktası oluşturmadı.') }
+    return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
 }
 
 function Install-Provider {
-    Write-Step 'Install'
+    Write-Step (T 'Install' 'Kurulum')
 
     $source = Join-Path $Here $DllName
     $target = Join-Path $env:SystemRoot "System32\$DllName"
-    if (-not (Test-Path -LiteralPath $source)) { throw "$DllName is missing next to this script." }
+    if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
 
     Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
     try {
@@ -120,7 +126,7 @@ function Install-Provider {
         Rename-Item -LiteralPath $target -NewName "$DllName.old"
         Copy-Item -LiteralPath $source -Destination $target -Force
     }
-    Write-Ok "Copied $DllName to $env:SystemRoot\System32."
+    Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, "$env:SystemRoot\System32")
 
     foreach ($old in @("$CpRoot\$OldClsid", "$ClsidRoot\$OldClsid")) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
@@ -139,39 +145,40 @@ function Install-Provider {
     Set-ItemProperty -LiteralPath $cls -Name '(default)' -Value 'StickIn'
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name '(default)' -Value $target
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name 'ThreadingModel' -Value 'Apartment'
-    Write-Ok 'Registered the sign-in option.'
+    Write-Ok (T 'Registered the sign-in option.' 'Oturum açma seçeneği kaydedildi.')
 }
 
 try {
-    Write-Host "$ProductName setup" -ForegroundColor White
-    Write-Host ('-' * ("$ProductName setup".Length))
+    $title = T 'StickIn setup' 'Takgir kurulumu'
+    Write-Host $title -ForegroundColor White
+    Write-Host ('-' * $title.Length)
 
     if (-not [Environment]::Is64BitOperatingSystem) {
-        throw 'This build is for 64-bit Windows only.'
+        throw (T 'This build is for 64-bit Windows only.' 'Bu sürüm sadece 64 bit Windows içindir.')
     }
 
     if (-not (New-RestorePointOnce)) {
         Write-Host ''
-        Write-Host 'Nothing was installed.'
+        Write-Host (T 'Nothing was installed.' 'Hiçbir şey kurulmadı.')
         exit 1
     }
 
     Install-Provider
 
-    Write-Step 'USB key'
-    if (Ask 'Create a USB key now?' $true) {
+    Write-Step (T 'USB key' 'USB anahtar')
+    if (Ask (T 'Create a USB key now?' 'Şimdi USB anahtar oluşturulsun mu?') $true) {
         & (Join-Path $Here 'StickInKey.exe')
     } else {
-        Write-Info 'You can do it later with StickInKey.exe.'
+        Write-Info (T 'You can do it later with StickInKey.exe.' 'Daha sonra StickInKey.exe ile oluşturabilirsiniz.')
     }
 
-    Write-Step 'Done'
-    Write-Info 'Lock the PC (Win+L) to try it. With the key plugged in, lifting the lock screen signs you in.'
-    Write-Info 'Without the key, use "Sign-in options" for your PIN or password as before.'
-    Write-Info 'To remove: run Uninstall.cmd.'
+    Write-Step (T 'Done' 'Bitti')
+    Write-Info (T 'Lock the PC (Win+L) to try it. With the key plugged in, lifting the lock screen signs you in.' 'Denemek için bilgisayarı kilitleyin (Win+L). Anahtar takılıyken kilit ekranını kaldırmak oturumu açar.')
+    Write-Info (T 'Without the key, use "Sign-in options" for your PIN or password as before.' 'Anahtar yoksa eskisi gibi "Oturum açma seçenekleri"nden PIN veya parolayla girin.')
+    Write-Info (T 'Language: StickInKey.exe, option [3]. To remove: run Uninstall.cmd.' 'Dil: StickInKey.exe, [3] seçeneği. Kaldırmak için: Uninstall.cmd.')
     exit 0
 } catch {
     Write-Host ''
-    Write-Host "Setup failed: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ((T "Setup failed: {0}" "Kurulum başarısız: {0}") -f $_.Exception.Message) -ForegroundColor Red
     exit 1
 }

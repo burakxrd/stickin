@@ -1,9 +1,9 @@
-﻿// USB Key Provisioning Tool
+﻿// StickInKey: creates and removes StickIn USB keys.
 //
-// Enrolls a user for the USB key credential provider: writes a random token
+// Enrolls a user for the StickIn sign-in option: writes a random token
 // to the chosen USB stick and stores the user's password, encrypted with a
 // key bound to that token, the stick's hardware serial and the user's SID,
-// as LSA private data on this machine. See shared/UsbKey.h.
+// as LSA private data on this machine. See src/shared/UsbKey.h.
 //
 // Must run elevated (the manifest asks for it): writing LSA private data
 // needs administrator rights.
@@ -12,15 +12,33 @@
 #include <lm.h>
 #include <shellapi.h>
 #include <sddl.h>
+#include <fcntl.h>
+#include <io.h>
 #include <stdio.h>
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../shared/Lang.h"
 #include "../shared/UsbKey.h"
 
 namespace
 {
+    using lang::Tx;
+
     constexpr int kMaxPasswordTries = 3;
+
+    // Unicode console output, so Turkish text shows correctly. UTF-8 when
+    // the output goes to a pipe or a file.
+    void SetUpConsole()
+    {
+        DWORD dwMode = 0;
+        bool fConsoleOut = GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &dwMode) != FALSE;
+        (void)_setmode(_fileno(stdout), fConsoleOut ? _O_U16TEXT : _O_U8TEXT);
+        if (GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &dwMode))
+        {
+            (void)_setmode(_fileno(stdin), _O_U16TEXT);
+        }
+    }
 
     // Reads one line from stdin without the newline. Returns false on EOF.
     bool ReadLine(_Out_writes_(cch) PWSTR psz, size_t cch)
@@ -52,7 +70,7 @@ namespace
 
     void WaitForEnter()
     {
-        wprintf(L"\nPress ENTER to exit...");
+        wprintf(Tx(L"\nPress ENTER to exit...", L"\nÇıkmak için ENTER'a basın..."));
         WCHAR sz[8];
         ReadLine(sz, ARRAYSIZE(sz));
     }
@@ -130,20 +148,21 @@ namespace
         DWORD cDrives = usbkey::EnumerateUsbDrives(drives, ARRAYSIZE(drives));
         if (cDrives == 0)
         {
-            wprintf(L"ERROR: No USB drive found. Insert the USB stick and try again.\n");
+            wprintf(Tx(L"ERROR: No USB drive found. Insert the USB stick and try again.\n",
+                       L"HATA: USB sürücü bulunamadı. USB belleği takıp tekrar deneyin.\n"));
             return false;
         }
 
-        wprintf(L"\nUSB drives:\n");
+        wprintf(Tx(L"\nUSB drives:\n", L"\nUSB sürücüler:\n"));
         for (DWORD i = 0; i < cDrives; i++)
         {
-            wprintf(L" [%lu] %s  serial: %s\n", i + 1, drives[i].szRoot,
-                    drives[i].szSerial[0] ? drives[i].szSerial : L"(none)");
+            wprintf(Tx(L" [%lu] %s  serial: %s\n", L" [%lu] %s  seri no: %s\n"), i + 1, drives[i].szRoot,
+                    drives[i].szSerial[0] ? drives[i].szSerial : Tx(L"(none)", L"(yok)"));
         }
 
         for (;;)
         {
-            wprintf(L"Drive number (empty to cancel): ");
+            wprintf(Tx(L"Drive number (empty to cancel): ", L"Sürücü numarası (iptal için boş bırakın): "));
             WCHAR szLine[16];
             if (!ReadLine(szLine, ARRAYSIZE(szLine)) || szLine[0] == L'\0')
             {
@@ -155,13 +174,15 @@ namespace
                 *pDrive = drives[n - 1];
                 if (pDrive->szSerial[0] == L'\0')
                 {
-                    wprintf(L"ERROR: This stick reports no hardware serial number, so the key\n"
-                            L"cannot be bound to it. Use another USB stick.\n");
+                    wprintf(Tx(L"ERROR: This stick reports no hardware serial number, so the key\n"
+                               L"cannot be bound to it. Use another USB stick.\n",
+                               L"HATA: Bu bellek donanım seri numarası bildirmiyor, anahtar ona\n"
+                               L"bağlanamaz. Başka bir USB bellek kullanın.\n"));
                     return false;
                 }
                 return true;
             }
-            wprintf(L"Invalid selection.\n");
+            wprintf(Tx(L"Invalid selection.\n", L"Geçersiz seçim.\n"));
         }
     }
 
@@ -179,7 +200,7 @@ namespace
             szDefault[0] = L'\0';
         }
 
-        wprintf(L"\nWindows user name [%s]: ", szDefault);
+        wprintf(Tx(L"\nWindows user name [%s]: ", L"\nWindows kullanıcı adı [%s]: "), szDefault);
         if (!ReadLine(pszUser, cchUser))
         {
             return false;
@@ -196,19 +217,19 @@ namespace
         SID_NAME_USE use;
         if (!LookupAccountNameW(nullptr, pszUser, sidBuf, &cbSid, szDomain, &cchDomainLookup, &use))
         {
-            wprintf(L"ERROR: User '%s' not found (error %lu).\n", pszUser, GetLastError());
+            wprintf(Tx(L"ERROR: User '%s' not found (error %lu).\n", L"HATA: '%s' kullanıcısı bulunamadı (hata %lu).\n"), pszUser, GetLastError());
             return false;
         }
         if (use != SidTypeUser)
         {
-            wprintf(L"ERROR: '%s' is not a user account.\n", pszUser);
+            wprintf(Tx(L"ERROR: '%s' is not a user account.\n", L"HATA: '%s' bir kullanıcı hesabı değil.\n"), pszUser);
             return false;
         }
 
         PWSTR pszSidString = nullptr;
         if (!ConvertSidToStringSidW(sidBuf, &pszSidString))
         {
-            wprintf(L"ERROR: Could not convert SID (error %lu).\n", GetLastError());
+            wprintf(Tx(L"ERROR: Could not convert SID (error %lu).\n", L"HATA: SID dönüştürülemedi (hata %lu).\n"), GetLastError());
             return false;
         }
         HRESULT hr = StringCchCopyW(pszSid, cchSid, pszSidString);
@@ -223,18 +244,19 @@ namespace
         DWORD cchDom = cchDomain;
         if (!LookupAccountSidW(nullptr, sidBuf, pszUser, &cchName, pszDomain, &cchDom, &use))
         {
-            wprintf(L"ERROR: Could not resolve the account (error %lu).\n", GetLastError());
+            wprintf(Tx(L"ERROR: Could not resolve the account (error %lu).\n", L"HATA: Hesap çözümlenemedi (hata %lu).\n"), GetLastError());
             return false;
         }
-        wprintf(L"User: %s\\%s  SID: %s\n", pszDomain, pszUser, pszSid);
+        wprintf(Tx(L"User: %s\\%s  SID: %s\n", L"Kullanıcı: %s\\%s  SID: %s\n"), pszDomain, pszUser, pszSid);
         return true;
     }
 
     bool AskYesNo(PCWSTR pszQuestion)
     {
-        wprintf(L"%s [y/N]: ", pszQuestion);
+        wprintf(Tx(L"%s [y/N]: ", L"%s [e/H]: "), pszQuestion);
         WCHAR sz[8];
-        return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y');
+        // "e" (evet) and "y" both mean yes, whatever the language.
+        return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y' || sz[0] == L'e' || sz[0] == L'E');
     }
 
     // Only plain local accounts are supported; explains why anything else is refused.
@@ -247,28 +269,38 @@ namespace
         case usbkey::AccountKind::MicrosoftAccount:
             // Converting is the user's decision and has no supported API:
             // only open the Windows page that does it.
-            wprintf(L"\n'%s' signs in with a Microsoft account. USB key login works only with\n"
-                    L"local accounts, because it needs a Windows password (many Microsoft accounts\n"
-                    L"have none).\n\n"
-                    L"To use it, switch this user to a local account in Settings:\n"
-                    L"  Accounts > Your info > \"Sign in with a local account instead\".\n"
-                    L"Windows asks for a new local password. Files and apps stay; OneDrive and\n"
-                    L"settings sync stop until you sign in to them again. Then run this tool again.\n\n",
+            wprintf(Tx(L"\n'%s' signs in with a Microsoft account. USB key login works only with\n"
+                       L"local accounts, because it needs a Windows password (many Microsoft accounts\n"
+                       L"have none).\n\n"
+                       L"To use it, switch this user to a local account in Settings:\n"
+                       L"  Accounts > Your info > \"Sign in with a local account instead\".\n"
+                       L"Windows asks for a new local password. Files and apps stay; OneDrive and\n"
+                       L"settings sync stop until you sign in to them again. Then run this tool again.\n\n",
+                       L"\n'%s' Microsoft hesabıyla oturum açıyor. USB anahtarla giriş sadece yerel\n"
+                       L"hesaplarla çalışır, çünkü bir Windows parolası gerekir (çoğu Microsoft hesabının\n"
+                       L"parolası yoktur).\n\n"
+                       L"Kullanmak için bu kullanıcıyı Ayarlar'dan yerel hesaba çevirin:\n"
+                       L"  Hesaplar > Bilgileriniz > \"Bunun yerine yerel bir hesapla oturum açın\".\n"
+                       L"Windows yeni bir yerel parola ister. Dosyalar ve uygulamalar kalır; OneDrive ve\n"
+                       L"ayar eşitleme, yeniden oturum açana kadar durur. Sonra bu aracı tekrar çalıştırın.\n\n"),
                     pszUser);
-            if (AskYesNo(L"Open that Settings page now?"))
+            if (AskYesNo(Tx(L"Open that Settings page now?", L"Ayarlar sayfası şimdi açılsın mı?")))
             {
                 ShellExecuteW(nullptr, L"open", L"ms-settings:yourinfo", nullptr, nullptr, SW_SHOWNORMAL);
             }
             return false;
         case usbkey::AccountKind::Organization:
-            wprintf(L"ERROR: '%s' is a domain or work/school (Entra ID) account.\n"
-                    L"USB key login only supports local accounts of this PC.\n", pszUser);
+            wprintf(Tx(L"ERROR: '%s' is a domain or work/school (Entra ID) account.\n"
+                       L"USB key login only supports local accounts of this PC.\n",
+                       L"HATA: '%s' bir etki alanı veya iş/okul (Entra ID) hesabı.\n"
+                       L"USB anahtarla giriş sadece bu bilgisayarın yerel hesaplarını destekler.\n"), pszUser);
             return false;
         case usbkey::AccountKind::NotUser:
-            wprintf(L"ERROR: '%s' is not a user account.\n", pszUser);
+            wprintf(Tx(L"ERROR: '%s' is not a user account.\n", L"HATA: '%s' bir kullanıcı hesabı değil.\n"), pszUser);
             return false;
         default:
-            wprintf(L"ERROR: Could not confirm that '%s' is a local account of this PC.\n", pszUser);
+            wprintf(Tx(L"ERROR: Could not confirm that '%s' is a local account of this PC.\n",
+                       L"HATA: '%s' hesabının bu bilgisayarın yerel hesabı olduğu doğrulanamadı.\n"), pszUser);
             return false;
         }
     }
@@ -299,44 +331,46 @@ namespace
 
         for (int attempt = 0; attempt < kMaxPasswordTries && !fOk; attempt++)
         {
-            wprintf(L"\nPassword of '%s' (not shown): ", pszUser);
+            wprintf(Tx(L"\nPassword of '%s' (not shown): ", L"\n'%s' parolası (gösterilmez): "), pszUser);
             if (FAILED(ReadPassword(pszPassword, cch)))
             {
-                wprintf(L"ERROR: Could not read the password (max %lu characters).\n", usbkey::kMaxPasswordChars);
+                wprintf(Tx(L"ERROR: Could not read the password (max %lu characters).\n",
+                           L"HATA: Parola okunamadı (en fazla %lu karakter).\n"), usbkey::kMaxPasswordChars);
                 continue;
             }
-            wprintf(L"Confirm password: ");
+            wprintf(Tx(L"Confirm password: ", L"Parolayı tekrar girin: "));
             if (FAILED(ReadPassword(szConfirm, ARRAYSIZE(szConfirm))))
             {
-                wprintf(L"ERROR: Could not read the password.\n");
+                wprintf(Tx(L"ERROR: Could not read the password.\n", L"HATA: Parola okunamadı.\n"));
                 continue;
             }
             if (wcscmp(pszPassword, szConfirm) != 0)
             {
-                wprintf(L"ERROR: Passwords do not match.\n");
+                wprintf(Tx(L"ERROR: Passwords do not match.\n", L"HATA: Parolalar eşleşmiyor.\n"));
                 continue;
             }
             if (pszPassword[0] == L'\0')
             {
-                wprintf(L"ERROR: Password cannot be empty.\n");
+                wprintf(Tx(L"ERROR: Password cannot be empty.\n", L"HATA: Parola boş olamaz.\n"));
                 continue;
             }
 
             HRESULT hr = VerifyPassword(pszUser, pszDomain, pszPassword);
             if (hr == S_OK)
             {
-                wprintf(L"Password verified with Windows.\n");
+                wprintf(Tx(L"Password verified with Windows.\n", L"Parola Windows ile doğrulandı.\n"));
                 fOk = true;
             }
             else if (hr == S_FALSE)
             {
                 // Each wrong try counts toward the lockout threshold, so keep it short.
-                wprintf(L"ERROR: Windows rejected this password.\n");
+                wprintf(Tx(L"ERROR: Windows rejected this password.\n", L"HATA: Windows bu parolayı reddetti.\n"));
             }
             else
             {
-                wprintf(L"WARNING: Could not verify the password with Windows (0x%08lX).\n", static_cast<unsigned long>(hr));
-                fOk = AskYesNo(L"Store it without verification?");
+                wprintf(Tx(L"WARNING: Could not verify the password with Windows (0x%08lX).\n",
+                           L"UYARI: Parola Windows ile doğrulanamadı (0x%08lX).\n"), static_cast<unsigned long>(hr));
+                fOk = AskYesNo(Tx(L"Store it without verification?", L"Doğrulamadan kaydedilsin mi?"));
             }
         }
 
@@ -376,13 +410,16 @@ namespace
             WCHAR szOtherSid[usbkey::kMaxSidChars];
             StringCchCopyW(szOtherSid, ARRAYSIZE(szOtherSid), existing.szSid);
             SecureZeroMemory(&existing, sizeof(existing));
-            wprintf(L"\nWARNING: This stick holds the key of another user (SID %s).\n"
-                    L"Overwriting it stops that user's USB login.\n", szOtherSid);
-            if (!AskYesNo(L"Overwrite?"))
+            wprintf(Tx(L"\nWARNING: This stick holds the key of another user (SID %s).\n"
+                       L"Overwriting it stops that user's USB login.\n",
+                       L"\nUYARI: Bu bellekte başka bir kullanıcının anahtarı var (SID %s).\n"
+                       L"Üzerine yazılırsa o kullanıcının USB ile girişi çalışmaz.\n"), szOtherSid);
+            if (!AskYesNo(Tx(L"Overwrite?", L"Üzerine yazılsın mı?")))
             {
                 return 1;
             }
-            if (usbkey::IsEnrolled(szOtherSid) && AskYesNo(L"Also remove that user's USB login record on this PC?"))
+            if (usbkey::IsEnrolled(szOtherSid) && AskYesNo(Tx(L"Also remove that user's USB login record on this PC?",
+                                                        L"O kullanıcının bu bilgisayardaki USB giriş kaydı da silinsin mi?")))
             {
                 usbkey::DeleteRecord(szOtherSid);
             }
@@ -392,7 +429,7 @@ namespace
         WCHAR szPassword[kPasswordBufferChars];
         if (!GetVerifiedPassword(szUser, szDomain, szPassword, ARRAYSIZE(szPassword)))
         {
-            wprintf(L"Nothing was changed.\n");
+            wprintf(Tx(L"Nothing was changed.\n", L"Hiçbir şey değiştirilmedi.\n"));
             return 1;
         }
 
@@ -407,7 +444,8 @@ namespace
             hr = usbkey::WriteKeyFileTemp(drive.szRoot, key);
             if (FAILED(hr))
             {
-                wprintf(L"ERROR: Could not write to %s (0x%08lX).\n", drive.szRoot, static_cast<unsigned long>(hr));
+                wprintf(Tx(L"ERROR: Could not write to %s (0x%08lX).\n", L"HATA: %s sürücüsüne yazılamadı (0x%08lX).\n"),
+                        drive.szRoot, static_cast<unsigned long>(hr));
             }
         }
         if (SUCCEEDED(hr))
@@ -416,7 +454,8 @@ namespace
             if (FAILED(hr))
             {
                 usbkey::DiscardKeyFileTemp(drive.szRoot);
-                wprintf(L"ERROR: Could not store the record on this PC (0x%08lX).\n", static_cast<unsigned long>(hr));
+                wprintf(Tx(L"ERROR: Could not store the record on this PC (0x%08lX).\n",
+                           L"HATA: Kayıt bu bilgisayara yazılamadı (0x%08lX).\n"), static_cast<unsigned long>(hr));
             }
         }
         if (SUCCEEDED(hr))
@@ -424,8 +463,11 @@ namespace
             hr = usbkey::CommitKeyFile(drive.szRoot);
             if (FAILED(hr))
             {
-                wprintf(L"ERROR: The record is stored but the key file could not be finalized (0x%08lX).\n"
-                        L"The old key on this stick no longer works. Run the tool again.\n", static_cast<unsigned long>(hr));
+                wprintf(Tx(L"ERROR: The record is stored but the key file could not be finalized (0x%08lX).\n"
+                           L"The old key on this stick no longer works. Run the tool again.\n",
+                           L"HATA: Kayıt yazıldı ama anahtar dosyası tamamlanamadı (0x%08lX).\n"
+                           L"Bu bellekteki eski anahtar artık çalışmaz. Aracı tekrar çalıştırın.\n"),
+                        static_cast<unsigned long>(hr));
             }
         }
 
@@ -441,12 +483,15 @@ namespace
         hr = usbkey::CheckKey(szSid);
         if (FAILED(hr))
         {
-            wprintf(L"ERROR: Self-test failed (0x%08lX). Do not rely on this key.\n", static_cast<unsigned long>(hr));
+            wprintf(Tx(L"ERROR: Self-test failed (0x%08lX). Do not rely on this key.\n",
+                       L"HATA: Son kontrol başarısız (0x%08lX). Bu anahtara güvenmeyin.\n"), static_cast<unsigned long>(hr));
             return 1;
         }
 
-        wprintf(L"\nSUCCESS. The key on %s now unlocks '%s' on this PC.\n"
-                L"Any older key for this user stops working.\n", drive.szRoot, szUser);
+        wprintf(Tx(L"\nSUCCESS. The key on %s now unlocks '%s' on this PC.\n"
+                   L"Any older key for this user stops working.\n",
+                   L"\nTAMAM. %s üzerindeki anahtar artık bu bilgisayarda '%s' oturumunu açar.\n"
+                   L"Bu kullanıcının eski anahtarları çalışmaz.\n"), drive.szRoot, szUser);
         return 0;
     }
 
@@ -460,7 +505,7 @@ namespace
         DWORD cchComputer = ARRAYSIZE(szComputer);
         if (!GetComputerNameW(szComputer, &cchComputer))
         {
-            wprintf(L"ERROR: Could not read the computer name (%lu).\n", GetLastError());
+            wprintf(Tx(L"ERROR: Could not read the computer name (%lu).\n", L"HATA: Bilgisayar adı okunamadı (%lu).\n"), GetLastError());
             return 1;
         }
         DWORD hResume = 0;
@@ -501,12 +546,14 @@ namespace
                         if (SUCCEEDED(hr))
                         {
                             cRemoved++;
-                            wprintf(L"Removed the USB key login of '%s'.\n", pUsers[i].usri0_name);
+                            wprintf(Tx(L"Removed the USB key login of '%s'.\n", L"'%s' için USB anahtarla giriş kaldırıldı.\n"),
+                                    pUsers[i].usri0_name);
                         }
                         else
                         {
                             rc = 1;
-                            wprintf(L"ERROR: Could not remove the record of '%s' (0x%08lX).\n",
+                            wprintf(Tx(L"ERROR: Could not remove the record of '%s' (0x%08lX).\n",
+                                       L"HATA: '%s' kaydı silinemedi (0x%08lX).\n"),
                                     pUsers[i].usri0_name, static_cast<unsigned long>(hr));
                         }
                     }
@@ -522,10 +569,10 @@ namespace
 
         if (st != NERR_Success)
         {
-            wprintf(L"ERROR: Could not list the users of this PC (%lu).\n", st);
+            wprintf(Tx(L"ERROR: Could not list the users of this PC (%lu).\n", L"HATA: Bu bilgisayarın kullanıcıları listelenemedi (%lu).\n"), st);
             return 1;
         }
-        wprintf(L"%lu USB key login record(s) removed.\n", cRemoved);
+        wprintf(Tx(L"%lu USB key login record(s) removed.\n", L"%lu USB anahtar kaydı silindi.\n"), cRemoved);
         return rc;
     }
 
@@ -538,47 +585,92 @@ namespace
         {
             return 1;
         }
-        if (!AskYesNo(L"Remove the USB key login for this user?"))
+        if (!AskYesNo(Tx(L"Remove the USB key login for this user?", L"Bu kullanıcının USB anahtarla girişi kaldırılsın mı?")))
         {
             return 1;
         }
         HRESULT hr = usbkey::DeleteRecord(szSid);
         if (FAILED(hr))
         {
-            wprintf(L"ERROR: Could not remove the record (0x%08lX).\n", static_cast<unsigned long>(hr));
+            wprintf(Tx(L"ERROR: Could not remove the record (0x%08lX).\n", L"HATA: Kayıt silinemedi (0x%08lX).\n"), static_cast<unsigned long>(hr));
             return 1;
         }
-        wprintf(L"Removed. The USB key no longer works for '%s'.\n", szUser);
+        wprintf(Tx(L"Removed. The USB key no longer works for '%s'.\n", L"Kaldırıldı. USB anahtar artık '%s' için çalışmaz.\n"), szUser);
+        return 0;
+    }
+
+    bool ParseLanguage(PCWSTR psz, _Out_ lang::Setting* pSetting)
+    {
+        if (_wcsicmp(psz, L"auto") == 0) { *pSetting = lang::Setting::Auto;    return true; }
+        if (_wcsicmp(psz, L"en") == 0)   { *pSetting = lang::Setting::English; return true; }
+        if (_wcsicmp(psz, L"tr") == 0)   { *pSetting = lang::Setting::Turkish; return true; }
+        return false;
+    }
+
+    int ChangeLanguage()
+    {
+        wprintf(L"\n [1] %s\n [2] English\n [3] Türkçe\n",
+                Tx(L"Same as Windows", L"Windows ile aynı"));
+        wprintf(Tx(L"Language (empty to cancel): ", L"Dil (iptal için boş bırakın): "));
+        WCHAR sz[8];
+        if (!ReadLine(sz, ARRAYSIZE(sz)) || sz[0] < L'1' || sz[0] > L'3')
+        {
+            return 1;
+        }
+        static const lang::Setting kSettings[] = { lang::Setting::Auto, lang::Setting::English, lang::Setting::Turkish };
+        HRESULT hr = lang::SetSetting(kSettings[sz[0] - L'1']);
+        if (FAILED(hr))
+        {
+            wprintf(Tx(L"ERROR: Could not save the language (0x%08lX).\n", L"HATA: Dil kaydedilemedi (0x%08lX).\n"),
+                    static_cast<unsigned long>(hr));
+            return 1;
+        }
+        wprintf(Tx(L"Saved. The sign-in screen uses it from the next lock.\n",
+                   L"Kaydedildi. Giriş ekranı bir sonraki kilitlemeden itibaren kullanır.\n"));
         return 0;
     }
 }
 
 int wmain(int argc, wchar_t** argv)
 {
-    // Non-interactive mode for the uninstaller.
+    SetUpConsole();
+
+    // Non-interactive modes for the setup scripts.
     if (argc == 2 && _wcsicmp(argv[1], L"--remove-all") == 0)
     {
         if (!IsElevated())
         {
-            wprintf(L"ERROR: Run this tool as administrator.\n");
+            wprintf(Tx(L"ERROR: Run this tool as administrator.\n", L"HATA: Bu aracı yönetici olarak çalıştırın.\n"));
             return 1;
         }
         return RemoveAll();
     }
+    lang::Setting setting = lang::Setting::Auto;
+    if (argc == 3 && _wcsicmp(argv[1], L"--language") == 0 && ParseLanguage(argv[2], &setting))
+    {
+        HRESULT hr = IsElevated() ? lang::SetSetting(setting) : E_ACCESSDENIED;
+        if (FAILED(hr))
+        {
+            wprintf(L"ERROR: Could not save the language (0x%08lX).\n", static_cast<unsigned long>(hr));
+            return 1;
+        }
+        return 0;
+    }
 
-    wprintf(L"StickIn key tool\n");
+    wprintf(Tx(L"StickIn key tool\n", L"Takgir anahtar aracı\n"));
     wprintf(L"-------------------------\n");
 
     if (!IsElevated())
     {
-        wprintf(L"ERROR: Run this tool as administrator.\n");
+        wprintf(Tx(L"ERROR: Run this tool as administrator.\n", L"HATA: Bu aracı yönetici olarak çalıştırın.\n"));
         WaitForEnter();
         return 1;
     }
 
-    wprintf(L" [1] Create / replace a USB key\n");
-    wprintf(L" [2] Remove USB key login for a user\n");
-    wprintf(L"Choice: ");
+    wprintf(Tx(L" [1] Create / replace a USB key\n", L" [1] USB anahtar oluştur / değiştir\n"));
+    wprintf(Tx(L" [2] Remove USB key login for a user\n", L" [2] Bir kullanıcının USB anahtarla girişini kaldır\n"));
+    wprintf(L" [3] Language / Dil\n");
+    wprintf(Tx(L"Choice: ", L"Seçim: "));
 
     WCHAR szChoice[8];
     int rc = 1;
@@ -591,6 +683,10 @@ int wmain(int argc, wchar_t** argv)
         else if (szChoice[0] == L'2')
         {
             rc = Remove();
+        }
+        else if (szChoice[0] == L'3')
+        {
+            rc = ChangeLanguage();
         }
     }
 

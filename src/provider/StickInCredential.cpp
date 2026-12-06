@@ -12,6 +12,7 @@
 #endif
 #include <unknwn.h>
 #include "StickInCredential.h"
+#include "../shared/Lang.h"
 #include "guid.h"
 #include "Trace.h"
 
@@ -27,34 +28,47 @@ namespace
         return GetLastInputInfo(&lii) ? lii.dwTime : 0;
     }
 
+    using lang::Tx;
+
     PCWSTR StatusMessage(HRESULT hrKey)
     {
         switch (hrKey)
         {
         case S_OK:
-            return L"USB anahtar hazır.";
+            return Tx(L"USB key ready.", L"USB anahtar hazır.");
         case usbkey::E_USBKEY_NO_DEVICE:
-            return L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.";
+            return Tx(L"No USB key found. Plug it in, or use your PIN or password under \"Sign-in options\".",
+                      L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.");
         case usbkey::E_USBKEY_BAD_FILE:
-            return L"USB'deki anahtar dosyası bozuk. StickInKey ile yeniden oluşturun.";
+            return Tx(L"The key file on the USB stick is damaged. Create it again with StickInKey.",
+                      L"USB'deki anahtar dosyası bozuk. StickInKey ile yeniden oluşturun.");
         case usbkey::E_USBKEY_OTHER_USER:
-            return L"Bu USB anahtar başka bir kullanıcıya ait.";
+            return Tx(L"This USB key belongs to another user.",
+                      L"Bu USB anahtar başka bir kullanıcıya ait.");
         case usbkey::E_USBKEY_NO_SERIAL:
-            return L"Bu USB belleğin seri numarası okunamadı.";
+            return Tx(L"Could not read the serial number of this USB stick.",
+                      L"Bu USB belleğin seri numarası okunamadı.");
         case usbkey::E_USBKEY_NOT_ENROLLED:
-            return L"Bu bilgisayarda bu kullanıcı için USB anahtar kaydı yok.";
+            return Tx(L"This user has no USB key on this PC.",
+                      L"Bu bilgisayarda bu kullanıcı için USB anahtar kaydı yok.");
         case usbkey::E_USBKEY_MISMATCH:
-            return L"USB anahtar bu bilgisayardaki kayıtla eşleşmiyor (kopya veya eski anahtar).";
+            return Tx(L"This USB key does not match the record on this PC (a copy or an old key).",
+                      L"USB anahtar bu bilgisayardaki kayıtla eşleşmiyor (kopya veya eski anahtar).");
         case S_FALSE: // key usable, but the last attempt failed
-            return L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.";
+            return Tx(L"The last sign-in attempt failed. Press \"Sign in\" to try again, or unplug and replug the USB key.",
+                      L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.");
         case usbkey::E_USBKEY_UNSUPPORTED_ACCOUNT:
-            return L"Bu hesap Microsoft, iş veya okul hesabı. USB anahtar sadece yerel hesaplarla çalışır; "
-                   L"\"Oturum açma seçenekleri\"nden PIN veya parolayla girin.";
+            return Tx(L"This is a Microsoft, work or school account. The USB key works only with local accounts; "
+                      L"use your PIN or password under \"Sign-in options\".",
+                      L"Bu hesap Microsoft, iş veya okul hesabı. USB anahtar sadece yerel hesaplarla çalışır; "
+                      L"\"Oturum açma seçenekleri\"nden PIN veya parolayla girin.");
         case usbkey::E_USBKEY_BLOCKED:
-            return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
-                   L"anahtar devre dışı. StickInKey ile yeniden kaydedin.";
+            return Tx(L"Windows rejected the password on this key (it may have changed). The key is turned off so "
+                      L"the account is not locked. Create it again with StickInKey.",
+                      L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
+                      L"anahtar devre dışı. StickInKey ile yeniden kaydedin.");
         default:
-            return L"USB anahtar okunamadı.";
+            return Tx(L"Could not read the USB key.", L"USB anahtar okunamadı.");
         }
     }
 }
@@ -120,11 +134,11 @@ HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
 
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"USB Anahtar", &_rgFieldStrings[SFI_LABEL]);
+        hr = SHStrDupW(Tx(L"StickIn USB key", L"Takgir USB anahtar"), &_rgFieldStrings[SFI_LABEL]);
     }
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"USB Anahtar ile Giriş", &_rgFieldStrings[SFI_LARGE_TEXT]);
+        hr = SHStrDupW(Tx(L"Sign in with USB key", L"USB anahtarla giriş"), &_rgFieldStrings[SFI_LARGE_TEXT]);
     }
     if (SUCCEEDED(hr))
     {
@@ -132,7 +146,7 @@ HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     }
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(L"Giriş", &_rgFieldStrings[SFI_SUBMIT_BUTTON]);
+        hr = SHStrDupW(Tx(L"Sign in", L"Giriş"), &_rgFieldStrings[SFI_SUBMIT_BUTTON]);
     }
     if (SUCCEEDED(hr))
     {
@@ -457,14 +471,15 @@ struct REPORT_RESULT_STATUS_INFO
 {
     NTSTATUS ntsStatus;
     NTSTATUS ntsSubstatus;
-    PCWSTR   pwzMessage;
+    PCWSTR   pwzEnglish;
+    PCWSTR   pwzTurkish;
     CREDENTIAL_PROVIDER_STATUS_ICON cpsi;
 };
 
 static const REPORT_RESULT_STATUS_INFO s_rgLogonStatusInfo[] =
 {
-    { STATUS_ACCOUNT_RESTRICTION, STATUS_ACCOUNT_DISABLED, L"Hesap devre dışı.", CPSI_WARNING },
-    { STATUS_ACCOUNT_LOCKED_OUT,  STATUS_SUCCESS,          L"Hesap kilitlendi.", CPSI_ERROR   },
+    { STATUS_ACCOUNT_RESTRICTION, STATUS_ACCOUNT_DISABLED, L"This account is disabled.", L"Hesap devre dışı.", CPSI_WARNING },
+    { STATUS_ACCOUNT_LOCKED_OUT,  STATUS_SUCCESS,          L"This account is locked.", L"Hesap kilitlendi.", CPSI_ERROR   },
 };
 
 HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
@@ -509,7 +524,7 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
         if (s_rgLogonStatusInfo[i].ntsStatus == ntsStatus &&
             (s_rgLogonStatusInfo[i].ntsSubstatus == ntsSubstatus || s_rgLogonStatusInfo[i].ntsSubstatus == STATUS_SUCCESS))
         {
-            if (SUCCEEDED(SHStrDupW(s_rgLogonStatusInfo[i].pwzMessage, ppwszOptionalStatusText)))
+            if (SUCCEEDED(SHStrDupW(Tx(s_rgLogonStatusInfo[i].pwzEnglish, s_rgLogonStatusInfo[i].pwzTurkish), ppwszOptionalStatusText)))
             {
                 *pcpsiOptionalStatusIcon = s_rgLogonStatusInfo[i].cpsi;
             }
