@@ -17,6 +17,16 @@
 
 namespace
 {
+    // How recent user input must be for a SetSelected call to count as the
+    // user lifting the lock screen curtain.
+    constexpr DWORD kCurtainInputWindowMs = 2000;
+
+    DWORD LastInputTick()
+    {
+        LASTINPUTINFO lii = { sizeof(lii) };
+        return GetLastInputInfo(&lii) ? lii.dwTime : 0;
+    }
+
     PCWSTR StatusMessage(HRESULT hrKey)
     {
         switch (hrKey)
@@ -55,7 +65,9 @@ CSampleCredential::CSampleCredential():
     _fIsLocalUser(false),
     _fRecordSubmitted(false),
     _fSuppressAutoLogon(false),
-    _fMemBlocked(false)
+    _fMemBlocked(false),
+    _pAutoLogonSink(nullptr),
+    _dwInputAtAdvise(0)
 {
     DllAddRef();
 
@@ -132,6 +144,7 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
 HRESULT CSampleCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpce)
 {
     Trace(L"C Advise");
+    _dwInputAtAdvise = LastInputTick();
     if (_pCredProvCredentialEvents != nullptr)
     {
         _pCredProvCredentialEvents->Release();
@@ -220,13 +233,25 @@ bool CSampleCredential::CanAutoLogon()
     return SUCCEEDED(RefreshStatus()) && !_fSuppressAutoLogon;
 }
 
-// LogonUI calls this when the tile is selected, which on the lock screen is
-// right after the curtain is lifted. If the key is usable we ask LogonUI to
-// submit at once, so no Enter is needed. If not, the status line says why.
+// LogonUI selects the tile once behind the lock screen curtain and again when
+// the user lifts the curtain. It ignores pbAutoLogon from SetSelected when
+// unlocking (seen on Windows 11 26300), so when the selection follows fresh
+// user input we ask the provider to re-enumerate and autologon from
+// GetCredentialCount, which LogonUI does honour. Input from before LogonUI
+// attached (the Win+L itself) does not count, so the curtain is not skipped.
 HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
-    *pbAutoLogon = CanAutoLogon() ? TRUE : FALSE;
-    Trace(L"C SetSelected autologon=%d", *pbAutoLogon);
+    bool fCanAutoLogon = CanAutoLogon();
+    *pbAutoLogon = fCanAutoLogon ? TRUE : FALSE;
+
+    DWORD dwInput = LastInputTick();
+    bool fUserLifted = dwInput != 0 && dwInput != _dwInputAtAdvise &&
+                       (GetTickCount() - dwInput) < kCurtainInputWindowMs;
+    if (fCanAutoLogon && fUserLifted && _pAutoLogonSink)
+    {
+        _pAutoLogonSink->RequestAutoLogon();
+    }
+    Trace(L"C SetSelected autologon=%d userLifted=%d", *pbAutoLogon, fUserLifted ? 1 : 0);
     return S_OK;
 }
 
@@ -240,7 +265,6 @@ HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_STATE *pcpfs,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE *pcpfis)
 {
-    Trace(L"C GetFieldState %lu", dwFieldID);
     if (dwFieldID < ARRAYSIZE(_rgFieldStatePairs))
     {
         *pcpfs = _rgFieldStatePairs[dwFieldID].cpfs;
@@ -252,7 +276,6 @@ HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
 
 HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ PWSTR *ppwsz)
 {
-    Trace(L"C GetStringValue %lu", dwFieldID);
     *ppwsz = nullptr;
     if (dwFieldID < ARRAYSIZE(_rgFieldStrings) && _rgFieldStrings[dwFieldID] != nullptr)
     {
@@ -263,7 +286,6 @@ HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullon
 
 HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ HBITMAP *phbmp)
 {
-    Trace(L"C GetBitmapValue %lu", dwFieldID);
     *phbmp = nullptr;
     if (SFI_TILEIMAGE != dwFieldID)
     {
@@ -280,7 +302,6 @@ HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullon
 
 HRESULT CSampleCredential::GetSubmitButtonValue(DWORD dwFieldID, _Out_ DWORD* pdwAdjacentTo)
 {
-    Trace(L"C GetSubmitButtonValue %lu", dwFieldID);
     if (SFI_SUBMIT_BUTTON == dwFieldID)
     {
         *pdwAdjacentTo = SFI_LARGE_TEXT;

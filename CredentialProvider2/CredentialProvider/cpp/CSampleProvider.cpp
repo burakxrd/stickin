@@ -96,9 +96,19 @@ HRESULT CSampleProvider::Advise(
     pShared->fKeyInserted = 0;
     pShared->pEvents = pcpe;
     pShared->upAdviseContext = upAdviseContext;
+    pShared->fAutoLogonRequested = 0;
     pShared->hStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (pShared->hStop == nullptr)
+    pShared->hWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (pShared->hStop == nullptr || pShared->hWake == nullptr)
     {
+        if (pShared->hStop)
+        {
+            CloseHandle(pShared->hStop);
+        }
+        if (pShared->hWake)
+        {
+            CloseHandle(pShared->hWake);
+        }
         delete pShared;
         return S_OK; // the tile works without the watcher; only live updates are lost
     }
@@ -123,7 +133,18 @@ void CSampleProvider::_ReleaseShared(WorkerShared* pShared)
     if (InterlockedDecrement(&pShared->cRef) == 0)
     {
         CloseHandle(pShared->hStop);
+        CloseHandle(pShared->hWake);
         delete pShared;
+    }
+}
+
+void CSampleProvider::RequestAutoLogon()
+{
+    if (_pWorker != nullptr)
+    {
+        Trace(L"P RequestAutoLogon");
+        InterlockedExchange(&_pWorker->fAutoLogonRequested, 1);
+        SetEvent(_pWorker->hWake);
     }
 }
 
@@ -170,16 +191,20 @@ DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
                        reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
 
     bool fWasPresent = usbkey::IsAnyKeyPresent();
-    LASTINPUTINFO lii = { sizeof(lii) };
-    DWORD dwLastInput = GetLastInputInfo(&lii) ? lii.dwTime : 0;
-    Trace(L"W start input=%lu", dwLastInput);
-    while (WaitForSingleObject(pShared->hStop, kPollIntervalMs) == WAIT_TIMEOUT)
+    HANDLE rgh[] = { pShared->hStop, pShared->hWake };
+    for (;;)
     {
-        // Experiment: does session input (curtain lift) show up here?
-        if (GetLastInputInfo(&lii) && lii.dwTime != dwLastInput)
+        DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, kPollIntervalMs);
+        if (dwWait == WAIT_OBJECT_0 + 1)
         {
-            dwLastInput = lii.dwTime;
-            Trace(L"W input tick=%lu", dwLastInput);
+            // A tile asked for autologon (curtain lifted): re-enumerate now.
+            Trace(L"W wake: CredentialsChanged");
+            pEvents->CredentialsChanged(pShared->upAdviseContext);
+            continue;
+        }
+        if (dwWait != WAIT_TIMEOUT)
+        {
+            break; // stop requested (or wait failed)
         }
         bool fIsPresent = usbkey::IsAnyKeyPresent();
         if (fIsPresent != fWasPresent)
@@ -247,6 +272,7 @@ HRESULT CSampleProvider::GetCredentialCount(
     // the key was just plugged in. A key that was already there is handled
     // by SetSelected once the curtain is lifted.
     bool fJustInserted = _pWorker != nullptr && InterlockedExchange(&_pWorker->fKeyInserted, 0) != 0;
+    bool fRequested = _pWorker != nullptr && InterlockedExchange(&_pWorker->fAutoLogonRequested, 0) != 0;
 
     // Default to the tile whose user the plugged-in key belongs to.
     DWORD dwDefault = 0;
@@ -266,9 +292,9 @@ HRESULT CSampleProvider::GetCredentialCount(
 
     *pdwCount = _cCredentials;
     *pdwDefault = dwDefault;
-    *pbAutoLogonWithDefault = (fJustInserted && fCanAutoLogon) ? TRUE : FALSE;
-    Trace(L"P GetCredentialCount count=%lu default=%lu autologon=%d justInserted=%d",
-          *pdwCount, *pdwDefault, *pbAutoLogonWithDefault, fJustInserted ? 1 : 0);
+    *pbAutoLogonWithDefault = ((fJustInserted || fRequested) && fCanAutoLogon) ? TRUE : FALSE;
+    Trace(L"P GetCredentialCount count=%lu default=%lu autologon=%d justInserted=%d requested=%d",
+          *pdwCount, *pdwDefault, *pbAutoLogonWithDefault, fJustInserted ? 1 : 0, fRequested ? 1 : 0);
     return S_OK;
 }
 
@@ -304,6 +330,8 @@ void CSampleProvider::_ReleaseEnumeratedCredentials()
     {
         if (_rgpCredentials[i] != nullptr)
         {
+            // LogonUI may still hold the tile; it must not call back into us.
+            _rgpCredentials[i]->SetAutoLogonSink(nullptr);
             _rgpCredentials[i]->Release();
             _rgpCredentials[i] = nullptr;
         }
@@ -342,6 +370,7 @@ HRESULT CSampleProvider::_EnumerateCredentials()
             }
             else if (SUCCEEDED(pCredential->Initialize(_cpus, s_rgCredProvFieldDescriptors, s_rgFieldStatePairs, pCredUser)))
             {
+                pCredential->SetAutoLogonSink(this);
                 _rgpCredentials[_cCredentials++] = pCredential;
             }
             else

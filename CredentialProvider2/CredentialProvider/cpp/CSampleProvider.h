@@ -15,7 +15,8 @@
 #include "CSampleCredential.h"
 
 class CSampleProvider : public ICredentialProvider,
-    public ICredentialProviderSetUserArray
+    public ICredentialProviderSetUserArray,
+    public IAutoLogonSink
 {
 public:
     // IUnknown
@@ -63,6 +64,9 @@ public:
 
     IFACEMETHODIMP SetUserArray(_In_ ICredentialProviderUserArray* users);
 
+    // IAutoLogonSink
+    void RequestAutoLogon() override;
+
     friend HRESULT CSample_CreateInstance(_In_ REFIID riid, _Outptr_ void** ppv);
 
 protected:
@@ -79,7 +83,9 @@ private:
     {
         volatile LONG               cRef;
         volatile LONG               fKeyInserted;   // set on plug-in, consumed by GetCredentialCount
+        volatile LONG               fAutoLogonRequested; // set by a tile after the curtain is lifted
         HANDLE                      hStop;
+        HANDLE                      hWake;          // asks the thread to send CredentialsChanged now
         ICredentialProviderEvents*  pEvents;        // reference owned by the provider
         UINT_PTR                    upAdviseContext;
     };

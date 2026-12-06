@@ -15,6 +15,12 @@
 #include "resource.h"
 #include "../../../shared/UsbKey.h"
 
+// Implemented by the provider: asks LogonUI to re-enumerate and log on.
+struct IAutoLogonSink
+{
+    virtual void RequestAutoLogon() = 0;
+};
+
 class CSampleCredential : public ICredentialProviderCredential2
 {
 public:
@@ -99,6 +105,9 @@ public:
     // The key was just plugged in: a deliberate retry, allow autologon again.
     void OnKeyInserted() { _fSuppressAutoLogon = false; }
 
+    // The provider that owns this tile, or null once it lets go of it.
+    void SetAutoLogonSink(_In_opt_ IAutoLogonSink* pSink) { _pAutoLogonSink = pSink; }
+
     PCWSTR UserSid() const { return _pszUserSid; }
 
 private:
@@ -129,4 +138,9 @@ private:
     // write in usbkey::BlockRecord fails.
     bool                                    _fMemBlocked;
     BYTE                                    _rgbMemBlockedId[usbkey::kRecordIdBytes];
+
+    IAutoLogonSink*                         _pAutoLogonSink;
+    // Session input time when LogonUI attached to the tile. Input after this
+    // (a key, click or swipe) is what lifts the lock screen curtain.
+    DWORD                                   _dwInputAtAdvise;
 };
