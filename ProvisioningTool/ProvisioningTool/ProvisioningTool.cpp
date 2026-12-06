@@ -9,6 +9,7 @@
 // needs administrator rights.
 
 #include <windows.h>
+#include <lm.h>
 #include <shellapi.h>
 #include <sddl.h>
 #include <stdio.h>
@@ -449,6 +450,64 @@ namespace
         return 0;
     }
 
+    // Removes the USB login record (and any block) of every local user.
+    // Used by the uninstaller; returns 0 if nothing failed.
+    int RemoveAll()
+    {
+        int rc = 0;
+        DWORD cRemoved = 0;
+        DWORD hResume = 0;
+        NET_API_STATUS st;
+        do
+        {
+            USER_INFO_23* pUsers = nullptr;
+            DWORD cRead = 0;
+            DWORD cTotal = 0;
+            st = NetUserEnum(nullptr, 23, FILTER_NORMAL_ACCOUNT, reinterpret_cast<LPBYTE*>(&pUsers),
+                             MAX_PREFERRED_LENGTH, &cRead, &cTotal, &hResume);
+            if ((st == NERR_Success || st == ERROR_MORE_DATA) && pUsers != nullptr)
+            {
+                for (DWORD i = 0; i < cRead; i++)
+                {
+                    PWSTR pszSid = nullptr;
+                    if (!ConvertSidToStringSidW(pUsers[i].usri23_user_sid, &pszSid))
+                    {
+                        continue;
+                    }
+                    if (usbkey::IsEnrolled(pszSid))
+                    {
+                        HRESULT hr = usbkey::DeleteRecord(pszSid);
+                        if (SUCCEEDED(hr))
+                        {
+                            cRemoved++;
+                            wprintf(L"Removed the USB key login of '%s'.\n", pUsers[i].usri23_name);
+                        }
+                        else
+                        {
+                            rc = 1;
+                            wprintf(L"ERROR: Could not remove the record of '%s' (0x%08lX).\n",
+                                    pUsers[i].usri23_name, static_cast<unsigned long>(hr));
+                        }
+                    }
+                    usbkey::ClearBlock(pszSid);
+                    LocalFree(pszSid);
+                }
+            }
+            if (pUsers != nullptr)
+            {
+                NetApiBufferFree(pUsers);
+            }
+        } while (st == ERROR_MORE_DATA);
+
+        if (st != NERR_Success)
+        {
+            wprintf(L"ERROR: Could not list the users of this PC (%lu).\n", st);
+            return 1;
+        }
+        wprintf(L"%lu USB key login record(s) removed.\n", cRemoved);
+        return rc;
+    }
+
     int Remove()
     {
         WCHAR szUser[256];
@@ -473,8 +532,19 @@ namespace
     }
 }
 
-int wmain()
+int wmain(int argc, wchar_t** argv)
 {
+    // Non-interactive mode for the uninstaller.
+    if (argc == 2 && _wcsicmp(argv[1], L"--remove-all") == 0)
+    {
+        if (!IsElevated())
+        {
+            wprintf(L"ERROR: Run this tool as administrator.\n");
+            return 1;
+        }
+        return RemoveAll();
+    }
+
     wprintf(L"USB Key Provisioning Tool\n");
     wprintf(L"-------------------------\n");
 

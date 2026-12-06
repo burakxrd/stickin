@@ -36,12 +36,31 @@ jobs:
           if errorlevel 1 exit /b 1
           tests\out\UsbKeyTests.exe
 
+      # What a user downloads: binaries and the setup scripts in one folder.
+      - name: Assemble package
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem setup/*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Error "$($f.Name): $_" }; exit 1 }
+          }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item CredentialProvider2/CredentialProvider/cpp/x64/Release/SampleV2CredentialProvider.dll dist/
+          Copy-Item ProvisioningTool/x64/Release/ProvisioningTool.exe dist/
+          Copy-Item setup/* dist/
+
       - uses: actions/upload-artifact@v4
         if: matrix.configuration == 'Release'
         with:
           name: usb-credential-provider-x64
+          path: dist/
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.configuration == 'Release'
+        with:
+          name: symbols-x64
           path: |
-            CredentialProvider2/CredentialProvider/cpp/x64/Release/*.dll
             CredentialProvider2/CredentialProvider/cpp/x64/Release/*.pdb
-            ProvisioningTool/x64/Release/*.exe
-            CredentialProvider2/CredentialProvider/cpp/*.reg
+            ProvisioningTool/x64/Release/*.pdb
