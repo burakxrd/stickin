@@ -127,7 +127,8 @@ HRESULT CStickInProvider::Advise(
     pShared->hDevice = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (pShared->hStop == nullptr || pShared->hWake == nullptr || pShared->hDevice == nullptr)
     {
-        for (HANDLE h : { pShared->hStop, pShared->hWake, pShared->hDevice })
+        HANDLE rgEvents[] = { pShared->hStop, pShared->hWake, pShared->hDevice };
+        for (HANDLE h : rgEvents)
         {
             if (h)
             {
