@@ -234,15 +234,17 @@ bool CSampleCredential::CanAutoLogon()
 }
 
 // LogonUI selects the tile once behind the lock screen curtain and again when
-// the user lifts the curtain. It ignores pbAutoLogon from SetSelected when
-// unlocking (seen on Windows 11 26300), so when the selection follows fresh
-// user input we ask the provider to re-enumerate and autologon from
-// GetCredentialCount, which LogonUI does honour. Input from before LogonUI
-// attached (the Win+L itself) does not count, so the curtain is not skipped.
+// the user lifts the curtain. When unlocking it ignores pbAutoLogon from
+// SetSelected (seen on Windows 11 26300), but at boot it honours it at once,
+// before the curtain is lifted. So SetSelected never asks for autologon
+// itself. When the selection follows fresh user input (the curtain being
+// lifted, or the user picking this tile) we ask the provider to re-enumerate
+// and autologon from GetCredentialCount, which LogonUI honours in both cases.
+// Input from before LogonUI attached (the Win+L itself) does not count.
 HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
+    *pbAutoLogon = FALSE;
     bool fCanAutoLogon = CanAutoLogon();
-    *pbAutoLogon = fCanAutoLogon ? TRUE : FALSE;
 
     DWORD dwInput = LastInputTick();
     bool fUserLifted = dwInput != 0 && dwInput != _dwInputAtAdvise &&
@@ -251,7 +253,7 @@ HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
     {
         _pAutoLogonSink->RequestAutoLogon();
     }
-    Trace(L"C SetSelected autologon=%d userLifted=%d", *pbAutoLogon, fUserLifted ? 1 : 0);
+    Trace(L"C SetSelected canAutoLogon=%d userLifted=%d", fCanAutoLogon ? 1 : 0, fUserLifted ? 1 : 0);
     return S_OK;
 }
 
