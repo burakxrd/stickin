@@ -44,7 +44,7 @@ namespace
     }
 
     constexpr wchar_t kTestUser[] = L"ucp_test_user";
-    constexpr wchar_t kTestUserPassword[] = L"Ucp-Test-Pw-4711!";
+    constexpr wchar_t kTestUserPassword[] = L"Qz7#kLm9!vRw2$Nx"; // must not contain parts of the user name (complexity policy)
 
     // Creates the temporary local user and returns its SID string.
     bool CreateTestUser(PWSTR pszSid, size_t cchSid)
