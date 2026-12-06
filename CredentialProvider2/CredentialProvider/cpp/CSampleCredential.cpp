@@ -47,6 +47,9 @@ namespace
             return L"USB anahtar bu bilgisayardaki kayıtla eşleşmiyor (kopya veya eski anahtar).";
         case S_FALSE: // key usable, but the last attempt failed
             return L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.";
+        case usbkey::E_USBKEY_UNSUPPORTED_ACCOUNT:
+            return L"Bu hesap Microsoft, iş veya okul hesabı. USB anahtar sadece yerel hesaplarla çalışır; "
+                   L"\"Oturum açma seçenekleri\"nden parolayla girin.";
         case usbkey::E_USBKEY_BLOCKED:
             return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
                    L"anahtar devre dışı. ProvisioningTool ile yeniden kaydedin.";
@@ -66,6 +69,7 @@ CSampleCredential::CSampleCredential():
     _fRecordSubmitted(false),
     _fSuppressAutoLogon(false),
     _fMemBlocked(false),
+    _fSupportedAccount(false),
     _pAutoLogonSink(nullptr),
     _dwInputAtAdvise(0)
 {
@@ -138,6 +142,14 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     {
         hr = pcpUser->GetSid(&_pszUserSid);
     }
+    if (SUCCEEDED(hr))
+    {
+        // The user may have linked the account to a Microsoft account after
+        // the key was made. Never submit the stored password then.
+        _fSupportedAccount = _fIsLocalUser &&
+                             usbkey::GetAccountKind(_pszUserSid) == usbkey::AccountKind::Local;
+        Trace(L"C account supported=%d local=%d", _fSupportedAccount ? 1 : 0, _fIsLocalUser ? 1 : 0);
+    }
     return hr;
 }
 
@@ -194,6 +206,10 @@ HRESULT CSampleCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdByt
     if (_pszUserSid == nullptr)
     {
         return E_UNEXPECTED;
+    }
+    if (!_fSupportedAccount)
+    {
+        return usbkey::E_USBKEY_UNSUPPORTED_ACCOUNT;
     }
 
     PWSTR pszPassword = nullptr;
@@ -383,61 +399,26 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
     }
 
     HRESULT hr;
-    if (_fIsLocalUser)
+    // Only plain local accounts get here (_CheckKey refuses the rest).
+    PWSTR pwzProtectedPassword = nullptr;
+    hr = ProtectIfNecessaryAndCopyPassword(pwzPassword, _cpus, &pwzProtectedPassword);
+    if (SUCCEEDED(hr))
     {
-        PWSTR pwzProtectedPassword = nullptr;
-        hr = ProtectIfNecessaryAndCopyPassword(pwzPassword, _cpus, &pwzProtectedPassword);
+        PWSTR pszDomain;
+        PWSTR pszUsername;
+        hr = SplitDomainAndUsername(_pszQualifiedUserName, &pszDomain, &pszUsername);
         if (SUCCEEDED(hr))
         {
-            PWSTR pszDomain;
-            PWSTR pszUsername;
-            hr = SplitDomainAndUsername(_pszQualifiedUserName, &pszDomain, &pszUsername);
+            KERB_INTERACTIVE_UNLOCK_LOGON kiul;
+            hr = KerbInteractiveUnlockLogonInit(pszDomain, pszUsername, pwzProtectedPassword, _cpus, &kiul);
             if (SUCCEEDED(hr))
             {
-                KERB_INTERACTIVE_UNLOCK_LOGON kiul;
-                hr = KerbInteractiveUnlockLogonInit(pszDomain, pszUsername, pwzProtectedPassword, _cpus, &kiul);
-                if (SUCCEEDED(hr))
-                {
-                    hr = KerbInteractiveUnlockLogonPack(kiul, &pcpcs->rgbSerialization, &pcpcs->cbSerialization);
-                }
-                CoTaskMemFree(pszDomain);
-                CoTaskMemFree(pszUsername);
+                hr = KerbInteractiveUnlockLogonPack(kiul, &pcpcs->rgbSerialization, &pcpcs->cbSerialization);
             }
-            usbkey::FreePassword(pwzProtectedPassword);
+            CoTaskMemFree(pszDomain);
+            CoTaskMemFree(pszUsername);
         }
-    }
-    else
-    {
-        // Microsoft account / identity provider user.
-        DWORD dwAuthFlags = CRED_PACK_PROTECTED_CREDENTIALS | CRED_PACK_ID_PROVIDER_CREDENTIALS;
-        if (CredPackAuthenticationBuffer(dwAuthFlags, _pszQualifiedUserName, pwzPassword, nullptr, &pcpcs->cbSerialization))
-        {
-            hr = E_UNEXPECTED; // a null buffer cannot succeed
-        }
-        else if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-        }
-        else
-        {
-            pcpcs->rgbSerialization = static_cast<byte*>(CoTaskMemAlloc(pcpcs->cbSerialization));
-            if (pcpcs->rgbSerialization == nullptr)
-            {
-                hr = E_OUTOFMEMORY;
-            }
-            else if (CredPackAuthenticationBuffer(dwAuthFlags, _pszQualifiedUserName, pwzPassword, pcpcs->rgbSerialization, &pcpcs->cbSerialization))
-            {
-                hr = S_OK;
-            }
-            else
-            {
-                hr = HRESULT_FROM_WIN32(GetLastError());
-                if (SUCCEEDED(hr))
-                {
-                    hr = E_FAIL;
-                }
-            }
-        }
+        usbkey::FreePassword(pwzProtectedPassword);
     }
 
     if (SUCCEEDED(hr))

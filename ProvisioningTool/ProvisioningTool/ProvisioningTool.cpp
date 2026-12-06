@@ -228,6 +228,31 @@ namespace
         return true;
     }
 
+    // Only plain local accounts are supported; explains why anything else is refused.
+    bool IsSupportedAccount(PCWSTR pszUser, PCWSTR pszSid)
+    {
+        switch (usbkey::GetAccountKind(pszSid))
+        {
+        case usbkey::AccountKind::Local:
+            return true;
+        case usbkey::AccountKind::MicrosoftAccount:
+            wprintf(L"ERROR: '%s' signs in with a Microsoft account. USB key login only supports\n"
+                    L"local accounts. To use it, switch this user to a local account first\n"
+                    L"(Settings > Accounts > Your info > Sign in with a local account instead).\n", pszUser);
+            return false;
+        case usbkey::AccountKind::Organization:
+            wprintf(L"ERROR: '%s' is a domain or work/school (Entra ID) account.\n"
+                    L"USB key login only supports local accounts of this PC.\n", pszUser);
+            return false;
+        case usbkey::AccountKind::NotUser:
+            wprintf(L"ERROR: '%s' is not a user account.\n", pszUser);
+            return false;
+        default:
+            wprintf(L"ERROR: Could not confirm that '%s' is a local account of this PC.\n", pszUser);
+            return false;
+        }
+    }
+
     // Checks the password with Windows before it is stored, so a typo never
     // ends up on the key (a wrong key plus autologon could lock the account).
     // Returns S_OK, S_FALSE (wrong password) or a failure the user may override.
@@ -322,6 +347,10 @@ namespace
         WCHAR szDomain[256];
         WCHAR szSid[usbkey::kMaxSidChars];
         if (!SelectUser(szUser, ARRAYSIZE(szUser), szDomain, ARRAYSIZE(szDomain), szSid, ARRAYSIZE(szSid)))
+        {
+            return 1;
+        }
+        if (!IsSupportedAccount(szUser, szSid))
         {
             return 1;
         }

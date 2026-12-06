@@ -29,3 +29,4 @@ SampleV2.*/
 
 # Local test keys
 *.key
+tests/out/

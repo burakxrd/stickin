@@ -39,6 +39,21 @@ namespace usbkey
     constexpr HRESULT E_USBKEY_NOT_ENROLLED   = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0205); // no record for this user on this PC
     constexpr HRESULT E_USBKEY_MISMATCH       = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0206); // record does not open: other stick / copy / replaced key
     constexpr HRESULT E_USBKEY_BLOCKED        = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0207); // record failed a logon before
+    constexpr HRESULT E_USBKEY_UNSUPPORTED_ACCOUNT = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0208); // not a plain local account
+
+    // Only plain local accounts are supported. Accounts linked to a Microsoft
+    // account, domain and Entra ID (Azure AD) accounts are refused, because
+    // logging them on with a stored password is not tested.
+    enum class AccountKind
+    {
+        Local,              // local account of this PC, not linked to a Microsoft account
+        MicrosoftAccount,   // local account linked to a Microsoft account
+        Organization,       // domain or Entra ID (work / school) account
+        NotUser,            // group, well-known or other non-user SID
+        Unknown,            // SID could not be resolved
+    };
+
+    AccountKind GetAccountKind(_In_ PCWSTR pszSid);
 
     struct KeyFile
     {
@@ -48,7 +63,7 @@ namespace usbkey
 
     struct UsbDrive
     {
-        WCHAR szRoot[4];                    // L"E:\\"
+        WCHAR szRoot[MAX_PATH];             // L"E:\\" (tests use a folder path)
         WCHAR szSerial[kMaxSerialChars];    // empty if the device reports none
     };
 
@@ -86,6 +101,13 @@ namespace usbkey
     HRESULT UnlockPassword(_In_ PCWSTR pszSid,
                            _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
                            _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId);
+
+    // UnlockPassword over a given list of drives (roots and serials) instead
+    // of the plugged-in sticks. Used by UnlockPassword and by the tests.
+    HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
+                               _In_reads_(cDrives) const UsbDrive* pDrives, DWORD cDrives,
+                               _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                               _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId);
 
     // Same checks as UnlockPassword without keeping the password.
     HRESULT CheckKey(_In_ PCWSTR pszSid);

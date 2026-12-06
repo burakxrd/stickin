@@ -8,10 +8,13 @@
 #include <objbase.h>
 #include <strsafe.h>
 #include <stddef.h>
+#include <sddl.h>
+#include <lm.h>
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "netapi32.lib")
 
 namespace usbkey
 {
@@ -738,6 +741,19 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
     {
         return E_USBKEY_NO_DEVICE;
     }
+    return UnlockPasswordFrom(pszSid, drives, cDrives, ppszPassword, pRecordId);
+}
+
+HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
+                           _In_reads_(cDrives) const UsbDrive* drives, DWORD cDrives,
+                           _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                           _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId)
+{
+    *ppszPassword = nullptr;
+    if (cDrives == 0)
+    {
+        return E_USBKEY_NO_DEVICE;
+    }
 
     BYTE record[kMaxRecordBytes];
     DWORD cbRecord = 0;
@@ -876,4 +892,57 @@ HRESULT ClearBlock(_In_ PCWSTR pszSid)
     }
     return HRESULT_FROM_WIN32(ls);
 }
+
+AccountKind GetAccountKind(_In_ PCWSTR pszSid)
+{
+    // Entra ID (Azure AD) users have S-1-12-1-... SIDs; do not even look them up.
+    if (_wcsnicmp(pszSid, L"S-1-12-", 7) == 0)
+    {
+        return AccountKind::Organization;
+    }
+
+    PSID pSid = nullptr;
+    if (!ConvertStringSidToSidW(pszSid, &pSid))
+    {
+        return AccountKind::Unknown;
+    }
+    WCHAR szName[UNLEN + 1];
+    WCHAR szDomain[DNLEN + 1];
+    DWORD cchName = ARRAYSIZE(szName);
+    DWORD cchDomain = ARRAYSIZE(szDomain);
+    SID_NAME_USE use;
+    BOOL fFound = LookupAccountSidW(nullptr, pSid, szName, &cchName, szDomain, &cchDomain, &use);
+    LocalFree(pSid);
+    if (!fFound)
+    {
+        return AccountKind::Unknown;
+    }
+    if (use != SidTypeUser)
+    {
+        return AccountKind::NotUser;
+    }
+
+    // Local accounts belong to the "domain" named after this computer.
+    WCHAR szComputer[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD cchComputer = ARRAYSIZE(szComputer);
+    if (!GetComputerNameW(szComputer, &cchComputer))
+    {
+        return AccountKind::Unknown;
+    }
+    if (CompareStringOrdinal(szDomain, -1, szComputer, -1, TRUE) != CSTR_EQUAL)
+    {
+        return AccountKind::Organization;
+    }
+
+    // A local account linked to a Microsoft account reports an Internet identity.
+    USER_INFO_24* pInfo = nullptr;
+    if (NetUserGetInfo(nullptr, szName, 24, reinterpret_cast<LPBYTE*>(&pInfo)) != NERR_Success || pInfo == nullptr)
+    {
+        return AccountKind::Unknown;
+    }
+    AccountKind kind = pInfo->usri24_internet_identity ? AccountKind::MicrosoftAccount : AccountKind::Local;
+    NetApiBufferFree(pInfo);
+    return kind;
 }
+
+} // namespace usbkey
