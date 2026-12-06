@@ -62,8 +62,8 @@ Testler: `tests/UsbKeyTests.cpp` aynı workflow'da derlenip yönetici olarak ça
 kullanıcı ve LSA kaydı oluşturur, sonunda siler; USB bellek yerine sahte seri numaralı klasörler kullanır.
 Kapsam: hesap türü tespiti, anahtar dosyası formatı ve bozuk dosyalar, kayıt şifreleme/çözme, başka seri
 numaralı bellekteki kopya, kopya + asıl birlikte, başka kullanıcının belleği, seri numarasız bellek, blok ve
-yeniden kayıt, parola uzunluk sınırları, kayıt silme. Microsoft hesabına bağlı kullanıcı CI'da kurulamadığı
-için test edilmiyor.
+yeniden kayıt, parola uzunluk sınırları, kayıt silme. Microsoft hesabına bağlı kullanıcı CI'da kurulamadığı için
+orada test edilmiyor; VM'de gerçek hesapla elle doğrulandı.
 
 Lokal: Visual Studio 2022 (v143), `CredentialProvider2/CredentialProvider/cpp/SampleV2CredentialProvider.sln`
 ve `ProvisioningTool/ProvisioningTool.sln`, x64.
@@ -117,4 +117,6 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
    - [x] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
    - [x] Standart kullanıcıyla `L$UsbCredProv_*` okunamıyor (`LsaOpenPolicy` → hata 5). Yönetici okuyabiliyor (beklenen).
    - [x] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
-   - [ ] Microsoft hesabına bağlı kullanıcı ile giriş.
+   - [x] Anahtarı olan yerel hesabı Microsoft hesabına bağla: tile "sadece yerel hesaplar" diyor, otomatik giriş yok,
+         "Giriş"e basınca parola gönderilmiyor (yeni 4625 yok), PIN ile giriş çalışıyor, tool anahtar oluşturmayı reddediyor.
+   - [ ] Yerel hesap + Windows Hello PIN: varsayılan tile hangisi, perde kalkınca otomatik giriş, PIN yedek yolu.
