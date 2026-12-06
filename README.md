@@ -19,8 +19,10 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 
 | Durum | Ne olur |
 |---|---|
+| Açılışta USB takılı | Perde beklenmeden doğrudan giriş yapılır (Windows açılışta `SetSelected` autologon'unu uygular). |
 | USB kilit ekranı gelmeden takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
+| Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
 | USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
@@ -91,7 +93,7 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
    (`virsh attach-device --live`). Windows bu seriyi donanım seri no olarak görür.
 3. Kurulum + provisioning.
 4. Senaryolar:
-   - [ ] Soğuk açılış, USB takılı: kilit ekranı görünüyor mu, perde kalkınca Enter'sız giriş?
+   - [x] Soğuk açılış, USB takılı: perde beklenmeden giriş (bkz. davranış tablosu).
    - [x] Win+L, USB takılı: kilit ekranı görünüyor mu (hemen açılmamalı), perde kalkınca giriş?
    - [x] Kilit ekranı açıkken USB takma: hemen giriş.
    - [x] USB yok: tile'da "algılanmadı", parola tile'ı çalışıyor.
@@ -99,7 +101,7 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
    - [x] Kopya takılıyken asılı da tak: giriş yapılıyor.
    - [x] Windows parolasını değiştir, USB ile dene: tek başarısız deneme, sonra "bloklandı" mesajı;
          Olay Görüntüleyicisi → Security 4625 sadece **bir** kez.
-   - [ ] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
-   - [ ] Standart kullanıcıyla `L$UsbCredProv_*` okunamıyor (ör. PowerShell'de LsaRetrievePrivateData → access denied).
-   - [ ] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
+   - [x] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
+   - [x] Standart kullanıcıyla `L$UsbCredProv_*` okunamıyor (`LsaOpenPolicy` → hata 5). Yönetici okuyabiliyor (beklenen).
+   - [x] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
    - [ ] Microsoft hesabına bağlı kullanıcı ile giriş.

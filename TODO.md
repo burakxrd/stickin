@@ -24,7 +24,8 @@
 
 ## Açık
 
-- [ ] **VM testleri** (README'deki plan): yeniden kayıt, standart kullanıcı + LSA, ikinci kullanıcı, Microsoft hesabı, soğuk açılış kaldı.
+- [ ] **VM testleri**: sadece Microsoft hesabıyla giriş kaldı (gerçek hesap gerekiyor).
+- [ ] Karar: soğuk açılışta da perde beklensin mi? Şu an açılışta doğrudan giriş yapılıyor.
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [ ] İsimlendirme: `CSample*` sınıfları ve `SampleV2CredentialProvider.dll` → `UsbKeyCredentialProvider`.
