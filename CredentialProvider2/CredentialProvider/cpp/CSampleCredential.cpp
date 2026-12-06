@@ -48,8 +48,8 @@ namespace
         case S_FALSE: // key usable, but the last attempt failed
             return L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.";
         case usbkey::E_USBKEY_UNSUPPORTED_ACCOUNT:
-            return L"Bu hesap Microsoft, iş veya okul hesabı. USB anahtar sadece yerel hesaplarla çalışır; "
-                   L"\"Oturum açma seçenekleri\"nden parolayla girin.";
+            return L"Bu hesap iş veya okul hesabı. USB anahtar sadece yerel ve Microsoft hesaplarıyla çalışır; "
+                   L"\"Oturum açma seçenekleri\"nden girin.";
         case usbkey::E_USBKEY_BLOCKED:
             return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
                    L"anahtar devre dışı. ProvisioningTool ile yeniden kaydedin.";
@@ -70,6 +70,7 @@ CSampleCredential::CSampleCredential():
     _fSuppressAutoLogon(false),
     _fMemBlocked(false),
     _fSupportedAccount(false),
+    _fMicrosoftAccount(false),
     _pAutoLogonSink(nullptr),
     _dwInputAtAdvise(0)
 {
@@ -144,11 +145,14 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     }
     if (SUCCEEDED(hr))
     {
-        // The user may have linked the account to a Microsoft account after
-        // the key was made. Never submit the stored password then.
-        _fSupportedAccount = _fIsLocalUser &&
-                             usbkey::GetAccountKind(_pszUserSid) == usbkey::AccountKind::Local;
-        Trace(L"C account supported=%d local=%d", _fSupportedAccount ? 1 : 0, _fIsLocalUser ? 1 : 0);
+        // Domain and work/school accounts are not supported (untested).
+        usbkey::AccountKind kind = usbkey::GetAccountKind(_pszUserSid);
+        _fMicrosoftAccount = kind == usbkey::AccountKind::MicrosoftAccount;
+        _fSupportedAccount = (kind == usbkey::AccountKind::Local && _fIsLocalUser) || _fMicrosoftAccount;
+        PCWSTR pszSep = wcschr(_pszQualifiedUserName, L'\\');
+        Trace(L"C account supported=%d msa=%d localProvider=%d domainLen=%d", _fSupportedAccount ? 1 : 0,
+              _fMicrosoftAccount ? 1 : 0, _fIsLocalUser ? 1 : 0,
+              pszSep ? static_cast<int>(pszSep - _pszQualifiedUserName) : -1);
     }
     return hr;
 }
@@ -399,26 +403,66 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
     }
 
     HRESULT hr;
-    // Only plain local accounts get here (_CheckKey refuses the rest).
-    PWSTR pwzProtectedPassword = nullptr;
-    hr = ProtectIfNecessaryAndCopyPassword(pwzPassword, _cpus, &pwzProtectedPassword);
-    if (SUCCEEDED(hr))
+    if (!_fMicrosoftAccount)
     {
-        PWSTR pszDomain;
-        PWSTR pszUsername;
-        hr = SplitDomainAndUsername(_pszQualifiedUserName, &pszDomain, &pszUsername);
+        // Local account: KERB_INTERACTIVE_UNLOCK_LOGON for <computer>\<user>.
+        Trace(L"C serialize kerb");
+        PWSTR pwzProtectedPassword = nullptr;
+        hr = ProtectIfNecessaryAndCopyPassword(pwzPassword, _cpus, &pwzProtectedPassword);
         if (SUCCEEDED(hr))
         {
-            KERB_INTERACTIVE_UNLOCK_LOGON kiul;
-            hr = KerbInteractiveUnlockLogonInit(pszDomain, pszUsername, pwzProtectedPassword, _cpus, &kiul);
+            PWSTR pszDomain;
+            PWSTR pszUsername;
+            hr = SplitDomainAndUsername(_pszQualifiedUserName, &pszDomain, &pszUsername);
             if (SUCCEEDED(hr))
             {
-                hr = KerbInteractiveUnlockLogonPack(kiul, &pcpcs->rgbSerialization, &pcpcs->cbSerialization);
+                KERB_INTERACTIVE_UNLOCK_LOGON kiul;
+                hr = KerbInteractiveUnlockLogonInit(pszDomain, pszUsername, pwzProtectedPassword, _cpus, &kiul);
+                if (SUCCEEDED(hr))
+                {
+                    hr = KerbInteractiveUnlockLogonPack(kiul, &pcpcs->rgbSerialization, &pcpcs->cbSerialization);
+                }
+                CoTaskMemFree(pszDomain);
+                CoTaskMemFree(pszUsername);
             }
-            CoTaskMemFree(pszDomain);
-            CoTaskMemFree(pszUsername);
+            usbkey::FreePassword(pwzProtectedPassword);
         }
-        usbkey::FreePassword(pwzProtectedPassword);
+    }
+    else
+    {
+        // Microsoft account: identity provider credentials for
+        // MicrosoftAccount\<e-mail>, packed by CredPackAuthenticationBuffer.
+        Trace(L"C serialize credpack");
+        DWORD dwAuthFlags = CRED_PACK_PROTECTED_CREDENTIALS | CRED_PACK_ID_PROVIDER_CREDENTIALS;
+        if (CredPackAuthenticationBufferW(dwAuthFlags, _pszQualifiedUserName, pwzPassword, nullptr, &pcpcs->cbSerialization))
+        {
+            hr = E_UNEXPECTED; // a null buffer cannot succeed
+        }
+        else if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        }
+        else
+        {
+            pcpcs->rgbSerialization = static_cast<byte*>(CoTaskMemAlloc(pcpcs->cbSerialization));
+            if (pcpcs->rgbSerialization == nullptr)
+            {
+                hr = E_OUTOFMEMORY;
+            }
+            else if (CredPackAuthenticationBufferW(dwAuthFlags, _pszQualifiedUserName, pwzPassword,
+                                                   pcpcs->rgbSerialization, &pcpcs->cbSerialization))
+            {
+                hr = S_OK;
+            }
+            else
+            {
+                hr = HRESULT_FROM_WIN32(GetLastError());
+                if (SUCCEEDED(hr))
+                {
+                    hr = E_FAIL;
+                }
+            }
+        }
     }
 
     if (SUCCEEDED(hr))
