@@ -6,7 +6,9 @@
 
 - [x] USB'de parola yok; LSA private data + AES-256-GCM, anahtar token + USB donanım seri no + SID'den türetiliyor (DPAPI `LOCAL_MACHINE` kaldırıldı).
 - [x] Anahtar dosyası kopyalanınca çalışmıyor (donanım seri no'ya bağlı).
-- [x] Kilit ekranı USB takılıyken atlanmıyor; perde kalkınca `SetSelected` ile Enter'sız giriş. Ekran açıkken takılırsa tek seferlik autologon.
+- [x] Kilit ekranı USB takılıyken atlanmıyor; perde kalkınca Enter'sız giriş. Win11 `SetSelected` autologon'unu yok sayıyor; perde kalkarken yeni kullanıcı girişi varsa `CredentialsChanged` + `GetCredentialCount` autologon (VM'de doğrulandı). Ekran açıkken takılırsa tek seferlik autologon.
+- [x] Birden fazla bellek takılıyken (kopya + asıl) kullanıcıyı taşıyan her bellek deneniyor; watcher bellek kümesini izliyor.
+- [x] Opt-in iz kaydı (`HKLM\SOFTWARE\UsbCredProv\Trace`).
 - [x] Yanlış parola tek denemeden sonra kaydı blokluyor (hesap kilitlenmesi yok).
 - [x] Hedef kullanıcı filtresi: tile sadece provisioning tool ile kaydedilmiş SID'ler için.
 - [x] Watcher thread: kendi referansları + DLL pin; timeout'ta use-after-free yok; çift `Advise` thread sızdırmıyor.
@@ -22,9 +24,9 @@
 
 ## Açık
 
-- [ ] **VM'de test** (README'deki plan). Özellikle doğrulanacak: `SetSelected` autologon'u kilit ekranı perdesi kalkmadan tetikleniyor mu? Tetikleniyorsa perde davranışı için başka yol gerekir.
+- [ ] **VM testleri** (README'deki plan): yeniden kayıt, standart kullanıcı + LSA, ikinci kullanıcı, Microsoft hesabı, soğuk açılış kaldı.
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
-- [ ] Loglama: ETW veya Event Log (parolasız), LogonUI içinde hata ayıklamak için.
+- [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [ ] İsimlendirme: `CSample*` sınıfları ve `SampleV2CredentialProvider.dll` → `UsbKeyCredentialProvider`.
 - [ ] Kurulum script'i (`install.ps1`: DLL kopyala, reg import, kaldırma).
 - [ ] Win32 yapılandırmalarını kaldır veya CI'a ekle (şu an sadece x64 derleniyor).

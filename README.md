@@ -19,8 +19,9 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 
 | Durum | Ne olur |
 |---|---|
-| USB kilit ekranı gelmeden takılı | Kilit ekranı görünür. Perde kaydırılınca tile seçilir ve Enter'a basmadan giriş yapılır. |
+| USB kilit ekranı gelmeden takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
+| Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
 | USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
 | Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
@@ -31,6 +32,18 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
   Donanım seri no (USB descriptor) formatla değişmez; volume seri no kullanılmıyor.
 - Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
 - Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
+
+### Perde ve autologon (Windows 11'de gözlenen)
+
+LogonUI, kilitlenince tile'ı perdenin arkasında seçer (`SetSelected`) ve perde kalkınca bir kez daha seçer.
+Kilit açarken `SetSelected`'ın `pbAutoLogon` değerini yok sayar; `CredentialsChanged` sonrası
+`GetCredentialCount`'un `pbAutoLogonWithDefault` değerini ise dinler. Bu yüzden perde kalkarken gelen
+`SetSelected`, LogonUI tile'a bağlandıktan sonra gelen ve 2 saniyeden yeni bir kullanıcı girişini
+(`GetLastInputInfo`) izlerse provider'dan yeniden listelemeyi ister; o listeleme bir kez autologon döndürür.
+Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
+
+İz kaydı: `HKLM\SOFTWARE\UsbCredProv` altında `Trace` (DWORD) = 1 ise çağrı sırası
+`C:\ProgramData\UsbCredProv\trace.log` dosyasına yazılır (parola yazılmaz).
 
 ## Derleme
 
@@ -74,15 +87,17 @@ Bu provider parola tile'ını gizlemez, normalde parola ile giriş hep mümkünd
 Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
 
 1. **Kurmadan önce snapshot alın.**
-2. USB belleği VM'e geçirin: virt-manager → Add Hardware → USB Host Device.
+2. Gerçek bellek yerine sanal bellek kullanılabilir: raw imaj, `bus='usb' removable='on'` ve `<serial>` ile
+   (`virsh attach-device --live`). Windows bu seriyi donanım seri no olarak görür.
 3. Kurulum + provisioning.
 4. Senaryolar:
    - [ ] Soğuk açılış, USB takılı: kilit ekranı görünüyor mu, perde kalkınca Enter'sız giriş?
-   - [ ] Win+L, USB takılı: kilit ekranı görünüyor mu (hemen açılmamalı), perde kalkınca giriş?
-   - [ ] Kilit ekranı açıkken USB takma: hemen giriş.
-   - [ ] USB yok: tile'da "algılanmadı", parola tile'ı çalışıyor.
-   - [ ] Anahtar dosyasını başka bir flash'a kopyala: "eşleşmiyor" mesajı, giriş yok.
-   - [ ] Windows parolasını değiştir, USB ile dene: tek başarısız deneme, sonra "bloklandı" mesajı;
+   - [x] Win+L, USB takılı: kilit ekranı görünüyor mu (hemen açılmamalı), perde kalkınca giriş?
+   - [x] Kilit ekranı açıkken USB takma: hemen giriş.
+   - [x] USB yok: tile'da "algılanmadı", parola tile'ı çalışıyor.
+   - [x] Anahtar dosyasını başka bir flash'a kopyala: "eşleşmiyor" mesajı, giriş yok.
+   - [x] Kopya takılıyken asılı da tak: giriş yapılıyor.
+   - [x] Windows parolasını değiştir, USB ile dene: tek başarısız deneme, sonra "bloklandı" mesajı;
          Olay Görüntüleyicisi → Security 4625 sadece **bir** kez.
    - [ ] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
    - [ ] Standart kullanıcıyla `L$UsbCredProv_*` okunamıyor (ör. PowerShell'de LsaRetrievePrivateData → access denied).
