@@ -137,8 +137,7 @@ private:
     // In-memory copy of the wrong-password block, in case the registry
     // write in usbkey::BlockRecord fails.
     bool                                    _fMemBlocked;
-    bool                                    _fSupportedAccount; // local or Microsoft account, see usbkey::GetAccountKind
-    bool                                    _fMicrosoftAccount; // logs on as MicrosoftAccount\<e-mail>
+    bool                                    _fSupportedAccount; // plain local account, see usbkey::GetAccountKind
     BYTE                                    _rgbMemBlockedId[usbkey::kRecordIdBytes];
 
     IAutoLogonSink*                         _pAutoLogonSink;
