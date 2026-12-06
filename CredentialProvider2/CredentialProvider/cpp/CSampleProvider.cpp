@@ -19,6 +19,7 @@
 #include "CSampleProvider.h"
 #include "CSampleCredential.h"
 #include "guid.h"
+#include "Trace.h"
 
 namespace
 {
@@ -55,6 +56,7 @@ HRESULT CSampleProvider::SetUsageScenario(
     CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     DWORD /*dwFlags*/)
 {
+    Trace(L"P SetUsageScenario cpus=%d", static_cast<int>(cpus));
     switch (cpus)
     {
     case CPUS_LOGON:
@@ -81,6 +83,7 @@ HRESULT CSampleProvider::Advise(
     _In_ ICredentialProviderEvents* pcpe,
     _In_ UINT_PTR upAdviseContext)
 {
+    Trace(L"P Advise");
     // A second Advise without UnAdvise: stop the old watcher first.
     _StopWorker();
 
@@ -126,6 +129,7 @@ void CSampleProvider::_ReleaseShared(WorkerShared* pShared)
 
 HRESULT CSampleProvider::UnAdvise()
 {
+    Trace(L"P UnAdvise");
     _StopWorker();
     return S_OK;
 }
@@ -172,6 +176,7 @@ DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
         if (fIsPresent != fWasPresent)
         {
             fWasPresent = fIsPresent;
+            Trace(L"W key %s", fIsPresent ? L"inserted" : L"removed");
             InterlockedExchange(&pShared->fKeyInserted, fIsPresent ? 1 : 0);
             if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
@@ -225,6 +230,7 @@ HRESULT CSampleProvider::GetCredentialCount(
 
     if (_cCredentials == 0)
     {
+        Trace(L"P GetCredentialCount count=0");
         return S_OK;
     }
 
@@ -252,6 +258,8 @@ HRESULT CSampleProvider::GetCredentialCount(
     *pdwCount = _cCredentials;
     *pdwDefault = dwDefault;
     *pbAutoLogonWithDefault = (fJustInserted && fCanAutoLogon) ? TRUE : FALSE;
+    Trace(L"P GetCredentialCount count=%lu default=%lu autologon=%d justInserted=%d",
+          *pdwCount, *pdwDefault, *pbAutoLogonWithDefault, fJustInserted ? 1 : 0);
     return S_OK;
 }
 
@@ -259,6 +267,7 @@ HRESULT CSampleProvider::GetCredentialAt(
     DWORD dwIndex,
     _Outptr_result_nullonfailure_ ICredentialProviderCredential** ppcpc)
 {
+    Trace(L"P GetCredentialAt %lu", dwIndex);
     *ppcpc = nullptr;
     if (dwIndex < _cCredentials && _rgpCredentials[dwIndex] != nullptr)
     {
@@ -269,6 +278,7 @@ HRESULT CSampleProvider::GetCredentialAt(
 
 HRESULT CSampleProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
 {
+    Trace(L"P SetUserArray");
     if (_pCredProviderUserArray)
     {
         _pCredProviderUserArray->Release();
@@ -312,7 +322,9 @@ HRESULT CSampleProvider::_EnumerateCredentials()
         }
 
         PWSTR pszSid = nullptr;
-        if (SUCCEEDED(pCredUser->GetSid(&pszSid)) && pszSid && usbkey::IsEnrolled(pszSid))
+        bool fEnrolled = SUCCEEDED(pCredUser->GetSid(&pszSid)) && pszSid && usbkey::IsEnrolled(pszSid);
+        Trace(L"P user %lu sid=%s enrolled=%d", i, pszSid ? pszSid : L"?", fEnrolled ? 1 : 0);
+        if (fEnrolled)
         {
             CSampleCredential* pCredential = new(std::nothrow) CSampleCredential();
             if (pCredential == nullptr)

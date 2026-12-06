@@ -13,6 +13,7 @@
 #include <unknwn.h>
 #include "CSampleCredential.h"
 #include "guid.h"
+#include "Trace.h"
 
 namespace
 {
@@ -130,6 +131,7 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
 
 HRESULT CSampleCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpce)
 {
+    Trace(L"C Advise");
     if (_pCredProvCredentialEvents != nullptr)
     {
         _pCredProvCredentialEvents->Release();
@@ -140,6 +142,7 @@ HRESULT CSampleCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpc
 
 HRESULT CSampleCredential::UnAdvise()
 {
+    Trace(L"C UnAdvise");
     if (_pCredProvCredentialEvents)
     {
         _pCredProvCredentialEvents->Release();
@@ -207,6 +210,7 @@ HRESULT CSampleCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdByt
 HRESULT CSampleCredential::RefreshStatus()
 {
     HRESULT hrKey = _CheckKey(nullptr, nullptr);
+    Trace(L"C RefreshStatus hr=0x%08lX suppress=%d", static_cast<unsigned long>(hrKey), _fSuppressAutoLogon ? 1 : 0);
     _SetStatus(StatusMessage((SUCCEEDED(hrKey) && _fSuppressAutoLogon) ? S_FALSE : hrKey));
     return hrKey;
 }
@@ -222,11 +226,13 @@ bool CSampleCredential::CanAutoLogon()
 HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
     *pbAutoLogon = CanAutoLogon() ? TRUE : FALSE;
+    Trace(L"C SetSelected autologon=%d", *pbAutoLogon);
     return S_OK;
 }
 
 HRESULT CSampleCredential::SetDeselected()
 {
+    Trace(L"C SetDeselected");
     return S_OK;
 }
 
@@ -234,6 +240,7 @@ HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_STATE *pcpfs,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE *pcpfis)
 {
+    Trace(L"C GetFieldState %lu", dwFieldID);
     if (dwFieldID < ARRAYSIZE(_rgFieldStatePairs))
     {
         *pcpfs = _rgFieldStatePairs[dwFieldID].cpfs;
@@ -339,6 +346,7 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
     PWSTR pwzPassword = nullptr;
     BYTE recordId[usbkey::kRecordIdBytes] = {};
     HRESULT hrKey = _CheckKey(recordId, &pwzPassword);
+    Trace(L"C GetSerialization key hr=0x%08lX", static_cast<unsigned long>(hrKey));
     _SetStatus(StatusMessage(hrKey));
     if (FAILED(hrKey))
     {
@@ -434,6 +442,7 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
 
     usbkey::FreePassword(pwzPassword);
     SecureZeroMemory(recordId, sizeof(recordId));
+    Trace(L"C GetSerialization hr=0x%08lX response=%d", static_cast<unsigned long>(hr), static_cast<int>(*pcpgsr));
     return hr;
 }
 
@@ -456,6 +465,7 @@ HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
                                         _Outptr_result_maybenull_ PWSTR *ppwszOptionalStatusText,
                                         _Out_ CREDENTIAL_PROVIDER_STATUS_ICON *pcpsiOptionalStatusIcon)
 {
+    Trace(L"C ReportResult status=0x%08lX sub=0x%08lX", static_cast<unsigned long>(ntsStatus), static_cast<unsigned long>(ntsSubstatus));
     *ppwszOptionalStatusText = nullptr;
     *pcpsiOptionalStatusIcon = CPSI_NONE;
 
