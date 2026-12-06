@@ -29,7 +29,9 @@ static const FIELD_STATE_PAIR s_rgFieldStatePairs[] =
     { CPFS_HIDDEN,                   CPFIS_NONE },  // SFI_LABEL
     { CPFS_DISPLAY_IN_BOTH,          CPFIS_NONE },  // SFI_LARGE_TEXT
     { CPFS_DISPLAY_IN_SELECTED_TILE, CPFIS_NONE },  // SFI_STATUS_TEXT
-    { CPFS_DISPLAY_IN_SELECTED_TILE, CPFIS_NONE },  // SFI_SUBMIT_BUTTON
+    // Focused so Enter or Space signs in when the curtain was lifted before
+    // the tile loaded (no autologon then: see SetSelected).
+    { CPFS_DISPLAY_IN_SELECTED_TILE, CPFIS_FOCUSED },  // SFI_SUBMIT_BUTTON
 };
 
 static const CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR s_rgCredProvFieldDescriptors[] =

@@ -76,7 +76,7 @@ function New-RestorePointOnce {
 
     # Windows makes at most one restore point per 24 hours by default and
     # silently skips the rest. Lift that limit for this one call.
-    $description = "Before installing $ProductName"
+    $description = T 'Before installing StickIn' 'Takgir kurulumundan önce'
     $oldFrequency = (Get-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
     $failure = $null
     try {
