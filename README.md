@@ -19,8 +19,7 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 
 | Durum | Ne olur |
 |---|---|
-| Açılışta USB takılı | Perde beklenmeden doğrudan giriş yapılır (Windows açılışta `SetSelected` autologon'unu uygular). |
-| USB kilit ekranı gelmeden takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
+| Açılışta veya Win+L'de USB takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
 | Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
@@ -38,7 +37,8 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 ### Perde ve autologon (Windows 11'de gözlenen)
 
 LogonUI, kilitlenince tile'ı perdenin arkasında seçer (`SetSelected`) ve perde kalkınca bir kez daha seçer.
-Kilit açarken `SetSelected`'ın `pbAutoLogon` değerini yok sayar; `CredentialsChanged` sonrası
+Kilit açarken `SetSelected`'ın `pbAutoLogon` değerini yok sayar, açılışta ise perde kalkmadan hemen uygular;
+bu yüzden `SetSelected` hiç autologon istemez. `CredentialsChanged` sonrası
 `GetCredentialCount`'un `pbAutoLogonWithDefault` değerini ise dinler. Bu yüzden perde kalkarken gelen
 `SetSelected`, LogonUI tile'a bağlandıktan sonra gelen ve 2 saniyeden yeni bir kullanıcı girişini
 (`GetLastInputInfo`) izlerse provider'dan yeniden listelemeyi ister; o listeleme bir kez autologon döndürür.
@@ -93,7 +93,7 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
    (`virsh attach-device --live`). Windows bu seriyi donanım seri no olarak görür.
 3. Kurulum + provisioning.
 4. Senaryolar:
-   - [x] Soğuk açılış, USB takılı: perde beklenmeden giriş (bkz. davranış tablosu).
+   - [x] Soğuk açılış, USB takılı: perde bekleniyor, kalkınca Enter'sız giriş.
    - [x] Win+L, USB takılı: kilit ekranı görünüyor mu (hemen açılmamalı), perde kalkınca giriş?
    - [x] Kilit ekranı açıkken USB takma: hemen giriş.
    - [x] USB yok: tile'da "algılanmadı", parola tile'ı çalışıyor.
