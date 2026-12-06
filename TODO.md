@@ -28,7 +28,7 @@
 ## Açık
 
 - [ ] Microsoft hesabı desteği: şu an reddediliyor. Desteklemek için gerçek bir Microsoft hesabıyla VM'de
-      giriş test edilmeli (CredPack / `MicrosoftAccount\\` kullanıcı adı); sonra `GetAccountKind` kuralı gevşetilir.
+      giriş test edilmeli (CredPack / `MicrosoftAccount\` kullanıcı adı); sonra `GetAccountKind` kuralı gevşetilir.
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [ ] İsimlendirme: `CSample*` sınıfları ve `SampleV2CredentialProvider.dll` → `UsbKeyCredentialProvider`.
