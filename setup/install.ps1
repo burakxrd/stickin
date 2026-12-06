@@ -150,6 +150,8 @@ function Install-Provider {
 
 try {
     $title = T 'StickIn setup' 'Takgir kurulumu'
+    $dllPath = Join-Path $Here $DllName
+    if (Test-Path -LiteralPath $dllPath) { $title += ' ' + (Get-Item -LiteralPath $dllPath).VersionInfo.ProductVersion }
     Write-Host $title -ForegroundColor White
     Write-Host ('-' * $title.Length)
 

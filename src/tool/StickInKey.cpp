@@ -20,6 +20,7 @@
 
 #include "../shared/Lang.h"
 #include "../shared/UsbKey.h"
+#include "../shared/Version.h"
 
 namespace
 {
@@ -657,7 +658,7 @@ int wmain(int argc, wchar_t** argv)
         return 0;
     }
 
-    wprintf(Tx(L"StickIn key tool\n", L"Takgir anahtar aracı\n"));
+    wprintf(Tx(L"StickIn key tool %hs\n", L"Takgir anahtar aracı %hs\n"), STICKIN_VERSION_STRING);
     wprintf(L"-------------------------\n");
 
     if (!IsElevated())

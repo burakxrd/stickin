@@ -16,15 +16,37 @@
 //   says why; the normal password tile is still available.
 
 #include <initguid.h>
+#include <windows.h>
+#include <cfgmgr32.h>
+#include <ntddstor.h>
 #include "StickInProvider.h"
 #include "StickInCredential.h"
 #include "guid.h"
 #include "Trace.h"
 
+#pragma comment(lib, "cfgmgr32.lib")
+
 namespace
 {
-    constexpr DWORD kPollIntervalMs = 500;
+    // The watcher sleeps until Windows reports a volume arriving or leaving,
+    // then looks often for a while: the drive letter and file system can
+    // come some seconds after the volume. A slow poll covers a missed event.
+    constexpr DWORD kBurstIntervalMs = 250;
+    constexpr DWORD kBurstLengthMs = 10000;
+    constexpr DWORD kIdlePollMs = 5000;
+    constexpr DWORD kNoNotificationPollMs = 500; // when the PnP registration fails
     constexpr DWORD kStopWaitMs = 3000;
+
+    // Runs on a system thread pool thread; only signals the watcher.
+    DWORD CALLBACK OnVolumeChange(HCMNOTIFICATION, PVOID pContext, CM_NOTIFY_ACTION action,
+                                  PCM_NOTIFY_EVENT_DATA, DWORD)
+    {
+        if (action == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL || action == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL)
+        {
+            SetEvent(static_cast<HANDLE>(pContext));
+        }
+        return ERROR_SUCCESS;
+    }
 }
 
 CStickInProvider::CStickInProvider() :
@@ -99,15 +121,15 @@ HRESULT CStickInProvider::Advise(
     pShared->fAutoLogonRequested = 0;
     pShared->hStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     pShared->hWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (pShared->hStop == nullptr || pShared->hWake == nullptr)
+    pShared->hDevice = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (pShared->hStop == nullptr || pShared->hWake == nullptr || pShared->hDevice == nullptr)
     {
-        if (pShared->hStop)
+        for (HANDLE h : { pShared->hStop, pShared->hWake, pShared->hDevice })
         {
-            CloseHandle(pShared->hStop);
-        }
-        if (pShared->hWake)
-        {
-            CloseHandle(pShared->hWake);
+            if (h)
+            {
+                CloseHandle(h);
+            }
         }
         delete pShared;
         return S_OK; // the tile works without the watcher; only live updates are lost
@@ -134,6 +156,7 @@ void CStickInProvider::_ReleaseShared(WorkerShared* pShared)
     {
         CloseHandle(pShared->hStop);
         CloseHandle(pShared->hWake);
+        CloseHandle(pShared->hDevice);
         delete pShared;
     }
 }
@@ -190,11 +213,33 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                        reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
 
+    // Volume arrival and removal events. The callback gets the event handle,
+    // which lives as long as this thread's reference to the shared block;
+    // CM_Unregister_Notification below waits for running callbacks.
+    CM_NOTIFY_FILTER filter = {};
+    filter.cbSize = sizeof(filter);
+    filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;
+    filter.u.DeviceInterface.ClassGuid = GUID_DEVINTERFACE_VOLUME;
+    HCMNOTIFICATION hNotify = nullptr;
+    CONFIGRET cr = CM_Register_Notification(&filter, pShared->hDevice, OnVolumeChange, &hNotify);
+    if (cr != CR_SUCCESS)
+    {
+        hNotify = nullptr;
+    }
+    Trace(L"W volume notification cr=%lu", static_cast<unsigned long>(cr));
+
     DWORD dwWasMask = usbkey::KeyDriveMask();
-    HANDLE rgh[] = { pShared->hStop, pShared->hWake };
+    DWORD dwBurstStart = 0;
+    bool fBurst = false;
+    HANDLE rgh[] = { pShared->hStop, pShared->hWake, pShared->hDevice };
     for (;;)
     {
-        DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, kPollIntervalMs);
+        if (fBurst && GetTickCount() - dwBurstStart >= kBurstLengthMs)
+        {
+            fBurst = false;
+        }
+        DWORD dwTimeout = fBurst ? kBurstIntervalMs : (hNotify ? kIdlePollMs : kNoNotificationPollMs);
+        DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, dwTimeout);
         if (dwWait == WAIT_OBJECT_0 + 1)
         {
             // A tile asked for autologon (curtain lifted): re-enumerate now.
@@ -202,7 +247,14 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
             pEvents->CredentialsChanged(pShared->upAdviseContext);
             continue;
         }
-        if (dwWait != WAIT_TIMEOUT)
+        if (dwWait == WAIT_OBJECT_0 + 2)
+        {
+            Trace(L"W volume event");
+            fBurst = true;
+            dwBurstStart = GetTickCount();
+            // Check right away too: the letter is often there already.
+        }
+        else if (dwWait != WAIT_TIMEOUT)
         {
             break; // stop requested (or wait failed)
         }
@@ -222,6 +274,10 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         }
     }
 
+    if (hNotify)
+    {
+        CM_Unregister_Notification(hNotify);
+    }
     _ReleaseShared(pShared);
 
     if (hSelf)

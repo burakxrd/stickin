@@ -3,8 +3,12 @@ name: build
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -16,6 +20,19 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: microsoft/setup-msbuild@v2
+
+      # A tag vX.Y.Z sets the version in the files' properties; other builds are 0.0.0.
+      - name: Set version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.Substring(1)
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Tag must look like v1.2.3, got ${{ github.ref_name }}" }
+          $h = Get-Content src/shared/Version.h -Raw
+          $h = $h -replace 'MAJOR \d+', "MAJOR $($Matches[1])" -replace 'MINOR \d+', "MINOR $($Matches[2])" `
+                  -replace 'PATCH \d+', "PATCH $($Matches[3])" -replace 'STRING "[^"]*"', "STRING `"$v`""
+          Set-Content src/shared/Version.h $h -NoNewline
+          Get-Content src/shared/Version.h
 
       - name: Build
         run: msbuild StickIn.sln /m /p:Configuration=${{ matrix.configuration }} /p:Platform=x64
@@ -46,7 +63,7 @@ jobs:
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item x64/Release/StickIn.dll dist/
           Copy-Item x64/Release/StickInKey.exe dist/
-          Copy-Item setup/* dist/
+          Copy-Item setup/*, LICENSE, THIRD-PARTY-NOTICES.txt dist/
 
       - uses: actions/upload-artifact@v4
         if: matrix.configuration == 'Release'
@@ -61,3 +78,44 @@ jobs:
           path: |
             x64/Release/StickIn.pdb
             x64/Release/StickInKey.pdb
+
+  # On a tag vX.Y.Z: zip the package, add checksums and a build provenance
+  # attestation, and open a DRAFT release. Nothing is public until the draft
+  # is published by hand.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      NAME: StickIn-${{ github.ref_name }}-x64
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stickin-x64
+          path: ${{ env.NAME }}
+
+      - name: Zip and checksums
+        run: |
+          zip -r "$NAME.zip" "$NAME"
+          sha256sum "$NAME.zip" "$NAME/StickIn.dll" "$NAME/StickInKey.exe" | sed "s|$NAME/||" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # Attestations need a public repository (or GitHub Enterprise Cloud).
+      - uses: actions/attest-build-provenance@v2
+        if: github.event.repository.visibility == 'public'
+        with:
+          subject-path: |
+            ${{ env.NAME }}.zip
+            ${{ env.NAME }}/StickIn.dll
+            ${{ env.NAME }}/StickInKey.exe
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft \
+            --title "StickIn ${{ github.ref_name }}" --generate-notes "$NAME.zip" SHA256SUMS.txt

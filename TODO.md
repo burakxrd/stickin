@@ -30,7 +30,7 @@
 
 - [ ] Parolalı Microsoft hesabı desteği (opsiyonel): parolasız hesaplarda asla mümkün değil. Denemesi c33eced'de
       (CredPack + `MicrosoftAccount\` kullanıcı adı, geri alındı 9cf8397); parolalı bir test hesabıyla VM'de doğrulanırsa açılabilir.
-- [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
+- [x] Olay tabanlı USB algılama: `CM_Register_Notification` (volume arayüzü); olaydan sonra 10 sn boyunca 250 ms, boşta 5 sn yedek yoklama.
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [x] İsim: StickIn (TR arayüzde Takgir). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
 - [x] Erken tuş: kurulumdan sonraki ilk kilitlemede LogonUI ~10 sn geç açılıyor; o sırada basılan tuş perdeyi
@@ -39,5 +39,6 @@
 - [x] Dil: Türkçe/İngilizce, `HKLM\SOFTWARE\StickIn\Language` veya Windows dili; `StickInKey.exe` [3] /
       `--language auto|en|tr`. Kilit ekranı, tool ve kurulum VM'de iki dilde doğrulandı.
 - [ ] Win32 yapılandırmalarını kaldır veya CI'a ekle (şu an sadece x64 derleniyor).
-- [ ] Release workflow: tag push → GitHub Release'e DLL + exe.
+- [x] Release: `v*` etiketiyle taslak release (zip + SHA256SUMS), dosyalarda sürüm bilgisi; public olunca attestation.
+- [x] LICENSE (MIT) ve Microsoft örneği için THIRD-PARTY-NOTICES.txt.
 - [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).

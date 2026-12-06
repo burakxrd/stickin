@@ -79,6 +79,18 @@ orada test edilmiyor; VM'de gerçek hesapla elle doğrulandı.
 Lokal: Visual Studio 2022 (v143), kökteki `StickIn.sln` (provider `src/provider`, tool `src/tool`,
 ortak kod `src/shared`), x64. Çıktılar `x64/<Config>/StickIn.dll` ve `StickInKey.exe`.
 
+## Sürüm ve yayın
+
+`vX.Y.Z` etiketi atılınca CI sürümü `src/shared/Version.h`'ye yazar (dosya özelliklerinde ve kurulum başlığında görünür),
+test eder, paketler ve **taslak** bir GitHub Release açar: `StickIn-vX.Y.Z-x64.zip` ve `SHA256SUMS.txt`.
+Repo public olunca zip ve iki dosya için build provenance attestation da eklenir; indiren kişi
+`gh attestation verify StickIn-vX.Y.Z-x64.zip -R burakxrd/stickin` ile dosyanın bu repodan, bu CI'da derlendiğini
+doğrulayabilir. Taslak elle yayınlanmadan kimse görmez. Etiketsiz derlemeler 0.0.0'dır.
+
+## Lisans
+
+MIT (`LICENSE`). Microsoft'un MIT lisanslı örneğinden türetilen kısımlar için `THIRD-PARTY-NOTICES.txt`.
+
 ## Kurulum
 
 Paket (CI artifact'i `stickin-x64`) tek klasördür. USB belleği takın ve `Install.cmd`'ye

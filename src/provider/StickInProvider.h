@@ -86,6 +86,7 @@ private:
         volatile LONG               fAutoLogonRequested; // set by a tile after the curtain is lifted
         HANDLE                      hStop;
         HANDLE                      hWake;          // asks the thread to send CredentialsChanged now
+        HANDLE                      hDevice;        // a volume arrived or left (set by the PnP callback)
         ICredentialProviderEvents*  pEvents;        // reference owned by the provider
         UINT_PTR                    upAdviseContext;
     };

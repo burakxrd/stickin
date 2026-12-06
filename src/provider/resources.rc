@@ -9,6 +9,11 @@
 
 #include "Resource.h"
 
+#define STICKIN_FILETYPE    VFT_DLL
+#define STICKIN_DESCRIPTION "StickIn sign-in option (credential provider)"
+#define STICKIN_FILENAME    "StickIn.dll"
+#include "../shared/Version.rc2"
+
 // Bitmaps:
 IDB_TILE_IMAGE      BITMAP      DISCARDABLE "tileimage.bmp"
 END
