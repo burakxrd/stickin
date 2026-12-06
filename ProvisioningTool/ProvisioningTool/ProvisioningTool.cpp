@@ -456,21 +456,42 @@ namespace
     {
         int rc = 0;
         DWORD cRemoved = 0;
+        WCHAR szComputer[MAX_COMPUTERNAME_LENGTH + 1];
+        DWORD cchComputer = ARRAYSIZE(szComputer);
+        if (!GetComputerNameW(szComputer, &cchComputer))
+        {
+            wprintf(L"ERROR: Could not read the computer name (%lu).\n", GetLastError());
+            return 1;
+        }
         DWORD hResume = 0;
         NET_API_STATUS st;
         do
         {
-            USER_INFO_23* pUsers = nullptr;
+            USER_INFO_0* pUsers = nullptr;
             DWORD cRead = 0;
             DWORD cTotal = 0;
-            st = NetUserEnum(nullptr, 23, FILTER_NORMAL_ACCOUNT, reinterpret_cast<LPBYTE*>(&pUsers),
+            st = NetUserEnum(nullptr, 0, FILTER_NORMAL_ACCOUNT, reinterpret_cast<LPBYTE*>(&pUsers),
                              MAX_PREFERRED_LENGTH, &cRead, &cTotal, &hResume);
             if ((st == NERR_Success || st == ERROR_MORE_DATA) && pUsers != nullptr)
             {
                 for (DWORD i = 0; i < cRead; i++)
                 {
+                    // NetUserEnum has no level with the SID; look it up as
+                    // COMPUTER\name so a domain account of the same name is not found.
+                    WCHAR szQualified[MAX_COMPUTERNAME_LENGTH + 2 + UNLEN];
+                    if (FAILED(StringCchPrintfW(szQualified, ARRAYSIZE(szQualified), L"%s\\%s",
+                                                szComputer, pUsers[i].usri0_name)))
+                    {
+                        continue;
+                    }
+                    BYTE sid[SECURITY_MAX_SID_SIZE];
+                    DWORD cbSid = sizeof(sid);
+                    WCHAR szDomain[256];
+                    DWORD cchDomain = ARRAYSIZE(szDomain);
+                    SID_NAME_USE use;
                     PWSTR pszSid = nullptr;
-                    if (!ConvertSidToStringSidW(pUsers[i].usri23_user_sid, &pszSid))
+                    if (!LookupAccountNameW(nullptr, szQualified, sid, &cbSid, szDomain, &cchDomain, &use) ||
+                        !ConvertSidToStringSidW(sid, &pszSid))
                     {
                         continue;
                     }
@@ -480,13 +501,13 @@ namespace
                         if (SUCCEEDED(hr))
                         {
                             cRemoved++;
-                            wprintf(L"Removed the USB key login of '%s'.\n", pUsers[i].usri23_name);
+                            wprintf(L"Removed the USB key login of '%s'.\n", pUsers[i].usri0_name);
                         }
                         else
                         {
                             rc = 1;
                             wprintf(L"ERROR: Could not remove the record of '%s' (0x%08lX).\n",
-                                    pUsers[i].usri23_name, static_cast<unsigned long>(hr));
+                                    pUsers[i].usri0_name, static_cast<unsigned long>(hr));
                         }
                     }
                     usbkey::ClearBlock(pszSid);
