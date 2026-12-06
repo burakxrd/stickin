@@ -9,6 +9,8 @@
 - [x] Kilit ekranı USB takılıyken atlanmıyor; perde kalkınca Enter'sız giriş. Win11 `SetSelected` autologon'unu yok sayıyor; perde kalkarken yeni kullanıcı girişi varsa `CredentialsChanged` + `GetCredentialCount` autologon (VM'de doğrulandı). Ekran açıkken takılırsa tek seferlik autologon.
 - [x] Birden fazla bellek takılıyken (kopya + asıl) kullanıcıyı taşıyan her bellek deneniyor; watcher bellek kümesini izliyor.
 - [x] Açılışta da perde bekleniyor (`SetSelected` artık autologon istemiyor; VM'de doğrulandı).
+- [x] Sadece yerel hesaplar: tool Microsoft / domain / Entra ID hesaplarını reddediyor, provider sonradan bağlanan hesapta giriş denemiyor.
+- [x] Birim testleri (`tests/UsbKeyTests.cpp`, CI'da yönetici olarak, 40 test).
 - [x] Opt-in iz kaydı (`HKLM\SOFTWARE\UsbCredProv\Trace`).
 - [x] Yanlış parola tek denemeden sonra kaydı blokluyor (hesap kilitlenmesi yok).
 - [x] Hedef kullanıcı filtresi: tile sadece provisioning tool ile kaydedilmiş SID'ler için.
@@ -25,7 +27,8 @@
 
 ## Açık
 
-- [ ] **VM testleri**: sadece Microsoft hesabıyla giriş kaldı (gerçek hesap gerekiyor).
+- [ ] Microsoft hesabı desteği: şu an reddediliyor. Desteklemek için gerçek bir Microsoft hesabıyla VM'de
+      giriş test edilmeli (CredPack / `MicrosoftAccount\\` kullanıcı adı); sonra `GetAccountKind` kuralı gevşetilir.
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [ ] İsimlendirme: `CSample*` sınıfları ve `SampleV2CredentialProvider.dll` → `UsbKeyCredentialProvider`.

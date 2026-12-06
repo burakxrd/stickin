@@ -25,10 +25,16 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
 | USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
+| Hesap Microsoft / iş / okul hesabı | Tile'da "sadece yerel hesaplarla çalışır" yazar, giriş denenmez. |
 | Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
 
 ### Sınırlamalar
 
+- **Sadece yerel hesaplar.** Microsoft hesabına bağlı, domain veya iş/okul (Entra ID) hesapları desteklenmiyor:
+  saklanan parolayla bu hesaplarda giriş test edilmedi. Tool bu hesaplara anahtar oluşturmayı reddeder ve nedenini
+  söyler. Anahtar oluşturulduktan sonra hesap Microsoft hesabına bağlanırsa tile "desteklenmiyor" mesajı gösterir
+  ve parola hiç gönderilmez. Tespit: SID'in hesabı bu bilgisayarın yerel hesabı olmalı ve
+  `NetUserGetInfo` (level 24) `usri24_internet_identity` = 0 dönmeli.
 - USB belleğin **donanım seri numarası** olmalı. Seri numarası olmayan ucuz bellekleri tool reddeder.
   Donanım seri no (USB descriptor) formatla değişmez; volume seri no kullanılmıyor.
 - Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
@@ -51,6 +57,13 @@ Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
 
 GitHub Actions her push'ta Windows'ta derler (`.github/workflows/build.yml`): `Debug|x64` ve `Release|x64`,
 `/W4 /WX`, statik CRT. Release çıktıları run sayfasında `usb-credential-provider-x64` artifact'i olarak iner.
+
+Testler: `tests/UsbKeyTests.cpp` aynı workflow'da derlenip yönetici olarak çalışır (40 test). Geçici bir yerel
+kullanıcı ve LSA kaydı oluşturur, sonunda siler; USB bellek yerine sahte seri numaralı klasörler kullanır.
+Kapsam: hesap türü tespiti, anahtar dosyası formatı ve bozuk dosyalar, kayıt şifreleme/çözme, başka seri
+numaralı bellekteki kopya, kopya + asıl birlikte, başka kullanıcının belleği, seri numarasız bellek, blok ve
+yeniden kayıt, parola uzunluk sınırları, kayıt silme. Microsoft hesabına bağlı kullanıcı CI'da kurulamadığı
+için test edilmiyor.
 
 Lokal: Visual Studio 2022 (v143), `CredentialProvider2/CredentialProvider/cpp/SampleV2CredentialProvider.sln`
 ve `ProvisioningTool/ProvisioningTool.sln`, x64.
