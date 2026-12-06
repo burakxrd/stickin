@@ -1,19 +1,20 @@
-# Installs the USB key credential provider.
+# Installs StickIn, the USB key sign-in option.
 #
 # Run through Install.cmd (it asks for administrator rights). Steps:
 #   1. Creates a System Restore point, once per PC: a later install or update
 #      sees the note in the registry and does not try again.
 #   2. Copies the provider DLL to System32 and registers it.
-#   3. Offers to create a USB key with ProvisioningTool.exe.
+#   3. Offers to create a USB key with StickInKey.exe.
 
 $ErrorActionPreference = 'Stop'
 
 $Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ProductName = 'USB Key Login'
-$DllName     = 'SampleV2CredentialProvider.dll'
+$ProductName = 'StickIn'
+$DllName     = 'StickIn.dll'
+$OldDllName  = 'SampleV2CredentialProvider.dll'   # name used by builds before the rename
 $Clsid       = '{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}'
 $OldClsid    = '{5fd3d285-0dd9-4362-8855-e0abaacd4af6}'   # earlier builds used the sample's CLSID
-$StateKey    = 'HKLM:\SOFTWARE\UsbCredProv'
+$StateKey    = 'HKLM:\SOFTWARE\StickIn'
 $SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
@@ -124,13 +125,18 @@ function Install-Provider {
     foreach ($old in @("$CpRoot\$OldClsid", "$ClsidRoot\$OldClsid")) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     }
+    $oldDll = Join-Path $env:SystemRoot "System32\$OldDllName"
+    if (Test-Path -LiteralPath $oldDll) {
+        # Not registered any more; if the sign-in screen still holds it, it goes after a restart.
+        Remove-Item -LiteralPath $oldDll -Force -ErrorAction SilentlyContinue
+    }
 
     $cp = "$CpRoot\$Clsid"
     $cls = "$ClsidRoot\$Clsid"
     New-Item -Path $cp -Force | Out-Null
-    Set-ItemProperty -LiteralPath $cp -Name '(default)' -Value 'UsbKeyCredentialProvider'
+    Set-ItemProperty -LiteralPath $cp -Name '(default)' -Value 'StickIn'
     New-Item -Path "$cls\InprocServer32" -Force | Out-Null
-    Set-ItemProperty -LiteralPath $cls -Name '(default)' -Value 'UsbKeyCredentialProvider'
+    Set-ItemProperty -LiteralPath $cls -Name '(default)' -Value 'StickIn'
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name '(default)' -Value $target
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name 'ThreadingModel' -Value 'Apartment'
     Write-Ok 'Registered the sign-in option.'
@@ -154,9 +160,9 @@ try {
 
     Write-Step 'USB key'
     if (Ask 'Create a USB key now?' $true) {
-        & (Join-Path $Here 'ProvisioningTool.exe')
+        & (Join-Path $Here 'StickInKey.exe')
     } else {
-        Write-Info 'You can do it later with ProvisioningTool.exe.'
+        Write-Info 'You can do it later with StickInKey.exe.'
     }
 
     Write-Step 'Done'

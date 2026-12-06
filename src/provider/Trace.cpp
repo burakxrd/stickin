@@ -6,9 +6,9 @@
 
 namespace
 {
-    constexpr wchar_t kKey[]  = L"SOFTWARE\\UsbCredProv";
-    constexpr wchar_t kDir[]  = L"C:\\ProgramData\\UsbCredProv";
-    constexpr wchar_t kFile[] = L"C:\\ProgramData\\UsbCredProv\\trace.log";
+    constexpr wchar_t kKey[]  = L"SOFTWARE\\StickIn";
+    constexpr wchar_t kDir[]  = L"C:\\ProgramData\\StickIn";
+    constexpr wchar_t kFile[] = L"C:\\ProgramData\\StickIn\\trace.log";
 
     // -1 unknown, 0 off, 1 on. Read once per process.
     volatile LONG g_enabled = -1;

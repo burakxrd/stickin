@@ -28,9 +28,9 @@ namespace
     constexpr DWORD kAesKeyBytes    = 32;
     constexpr DWORD kMaxKeyFileBytes = 1024;
     constexpr wchar_t kTempSuffix[] = L".tmp";
-    constexpr wchar_t kKdfLabel[]   = L"UsbCredProv v2";
-    constexpr wchar_t kSecretPrefix[] = L"L$UsbCredProv_";
-    constexpr wchar_t kBlockedKey[] = L"SOFTWARE\\UsbCredProv\\Blocked";
+    constexpr wchar_t kKdfLabel[]   = L"StickIn v2";
+    constexpr wchar_t kSecretPrefix[] = L"L$StickIn_";
+    constexpr wchar_t kBlockedKey[] = L"SOFTWARE\\StickIn\\Blocked";
 
     // Record layout (little endian):
     //   0  magic[4]

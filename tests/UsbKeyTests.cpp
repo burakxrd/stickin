@@ -17,7 +17,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
-#include "../shared/UsbKey.h"
+#include "../src/shared/UsbKey.h"
 
 #pragma comment(lib, "netapi32.lib")
 #pragma comment(lib, "advapi32.lib")

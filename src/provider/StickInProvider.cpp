@@ -1,5 +1,5 @@
 //
-// CSampleProvider: shows a USB key tile for each user enrolled with the
+// CStickInProvider: shows a USB key tile for each user enrolled with the
 // provisioning tool and watches for the key being plugged in.
 //
 // Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
@@ -9,15 +9,15 @@
 // ---------------
 // * Key already plugged in when the lock screen / logon screen appears:
 //   nothing happens behind the curtain. When the user lifts the curtain our
-//   tile is selected and CSampleCredential::SetSelected asks for autologon,
+//   tile is selected and CStickInCredential::SetSelected asks for autologon,
 //   so the session opens without pressing Enter.
 // * Key plugged in while LogonUI is showing: logs on at once (one shot).
 // * No key / wrong key / blocked key: the tile stays and its status line
 //   says why; the normal password tile is still available.
 
 #include <initguid.h>
-#include "CSampleProvider.h"
-#include "CSampleCredential.h"
+#include "StickInProvider.h"
+#include "StickInCredential.h"
 #include "guid.h"
 #include "Trace.h"
 
@@ -27,7 +27,7 @@ namespace
     constexpr DWORD kStopWaitMs = 3000;
 }
 
-CSampleProvider::CSampleProvider() :
+CStickInProvider::CStickInProvider() :
     _cRef(1),
     _cCredentials(0),
     _fRecreateEnumeratedCredentials(false),
@@ -40,7 +40,7 @@ CSampleProvider::CSampleProvider() :
     DllAddRef();
 }
 
-CSampleProvider::~CSampleProvider()
+CStickInProvider::~CStickInProvider()
 {
     _StopWorker();
     _ReleaseEnumeratedCredentials();
@@ -52,7 +52,7 @@ CSampleProvider::~CSampleProvider()
     DllRelease();
 }
 
-HRESULT CSampleProvider::SetUsageScenario(
+HRESULT CStickInProvider::SetUsageScenario(
     CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     DWORD /*dwFlags*/)
 {
@@ -74,12 +74,12 @@ HRESULT CSampleProvider::SetUsageScenario(
     }
 }
 
-HRESULT CSampleProvider::SetSerialization(_In_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION const* /*pcpcs*/)
+HRESULT CStickInProvider::SetSerialization(_In_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION const* /*pcpcs*/)
 {
     return E_NOTIMPL;
 }
 
-HRESULT CSampleProvider::Advise(
+HRESULT CStickInProvider::Advise(
     _In_ ICredentialProviderEvents* pcpe,
     _In_ UINT_PTR upAdviseContext)
 {
@@ -128,7 +128,7 @@ HRESULT CSampleProvider::Advise(
     return S_OK;
 }
 
-void CSampleProvider::_ReleaseShared(WorkerShared* pShared)
+void CStickInProvider::_ReleaseShared(WorkerShared* pShared)
 {
     if (InterlockedDecrement(&pShared->cRef) == 0)
     {
@@ -138,7 +138,7 @@ void CSampleProvider::_ReleaseShared(WorkerShared* pShared)
     }
 }
 
-void CSampleProvider::RequestAutoLogon()
+void CStickInProvider::RequestAutoLogon()
 {
     if (_pWorker != nullptr)
     {
@@ -148,14 +148,14 @@ void CSampleProvider::RequestAutoLogon()
     }
 }
 
-HRESULT CSampleProvider::UnAdvise()
+HRESULT CStickInProvider::UnAdvise()
 {
     Trace(L"P UnAdvise");
     _StopWorker();
     return S_OK;
 }
 
-void CSampleProvider::_StopWorker()
+void CStickInProvider::_StopWorker()
 {
     if (_pWorker == nullptr)
     {
@@ -180,7 +180,7 @@ void CSampleProvider::_StopWorker()
 }
 
 // The watcher thread touches only the WorkerShared block, never the provider.
-DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
+DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
 {
     WorkerShared* pShared = static_cast<WorkerShared*>(lpParameter);
     ICredentialProviderEvents* pEvents = pShared->pEvents;
@@ -231,13 +231,13 @@ DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
     return 0;
 }
 
-HRESULT CSampleProvider::GetFieldDescriptorCount(_Out_ DWORD* pdwCount)
+HRESULT CStickInProvider::GetFieldDescriptorCount(_Out_ DWORD* pdwCount)
 {
     *pdwCount = SFI_NUM_FIELDS;
     return S_OK;
 }
 
-HRESULT CSampleProvider::GetFieldDescriptorAt(
+HRESULT CStickInProvider::GetFieldDescriptorAt(
     DWORD dwIndex,
     _Outptr_result_nullonfailure_ CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR** ppcpfd)
 {
@@ -249,7 +249,7 @@ HRESULT CSampleProvider::GetFieldDescriptorAt(
     return E_INVALIDARG;
 }
 
-HRESULT CSampleProvider::GetCredentialCount(
+HRESULT CStickInProvider::GetCredentialCount(
     _Out_ DWORD* pdwCount,
     _Out_ DWORD* pdwDefault,
     _Out_ BOOL* pbAutoLogonWithDefault)
@@ -301,7 +301,7 @@ HRESULT CSampleProvider::GetCredentialCount(
     return S_OK;
 }
 
-HRESULT CSampleProvider::GetCredentialAt(
+HRESULT CStickInProvider::GetCredentialAt(
     DWORD dwIndex,
     _Outptr_result_nullonfailure_ ICredentialProviderCredential** ppcpc)
 {
@@ -314,7 +314,7 @@ HRESULT CSampleProvider::GetCredentialAt(
     return E_INVALIDARG;
 }
 
-HRESULT CSampleProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
+HRESULT CStickInProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
 {
     Trace(L"P SetUserArray");
     if (_pCredProviderUserArray)
@@ -327,7 +327,7 @@ HRESULT CSampleProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
     return S_OK;
 }
 
-void CSampleProvider::_ReleaseEnumeratedCredentials()
+void CStickInProvider::_ReleaseEnumeratedCredentials()
 {
     for (DWORD i = 0; i < _cCredentials; i++)
     {
@@ -344,7 +344,7 @@ void CSampleProvider::_ReleaseEnumeratedCredentials()
 
 // Creates a tile only for users that were enrolled with the provisioning
 // tool (an LSA record exists for their SID).
-HRESULT CSampleProvider::_EnumerateCredentials()
+HRESULT CStickInProvider::_EnumerateCredentials()
 {
     if (_pCredProviderUserArray == nullptr)
     {
@@ -366,7 +366,7 @@ HRESULT CSampleProvider::_EnumerateCredentials()
         Trace(L"P user %lu sid=%s enrolled=%d", i, pszSid ? pszSid : L"?", fEnrolled ? 1 : 0);
         if (fEnrolled)
         {
-            CSampleCredential* pCredential = new(std::nothrow) CSampleCredential();
+            CStickInCredential* pCredential = new(std::nothrow) CStickInCredential();
             if (pCredential == nullptr)
             {
                 hr = E_OUTOFMEMORY;
@@ -387,10 +387,10 @@ HRESULT CSampleProvider::_EnumerateCredentials()
     return hr;
 }
 
-HRESULT CSample_CreateInstance(_In_ REFIID riid, _Outptr_ void** ppv)
+HRESULT StickIn_CreateInstance(_In_ REFIID riid, _Outptr_ void** ppv)
 {
     HRESULT hr;
-    CSampleProvider* pProvider = new(std::nothrow) CSampleProvider();
+    CStickInProvider* pProvider = new(std::nothrow) CStickInProvider();
     if (pProvider)
     {
         hr = pProvider->QueryInterface(riid, ppv);

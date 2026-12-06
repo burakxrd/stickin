@@ -16,7 +16,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
-#include "../../shared/UsbKey.h"
+#include "../shared/UsbKey.h"
 
 namespace
 {
@@ -566,7 +566,7 @@ int wmain(int argc, wchar_t** argv)
         return RemoveAll();
     }
 
-    wprintf(L"USB Key Provisioning Tool\n");
+    wprintf(L"StickIn key tool\n");
     wprintf(L"-------------------------\n");
 
     if (!IsElevated())

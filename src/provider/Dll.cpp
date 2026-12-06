@@ -16,8 +16,8 @@
 static long g_cRef = 0;   // global dll reference count
 HINSTANCE g_hinst = NULL; // global dll hinstance
 
-extern HRESULT CSample_CreateInstance(__in REFIID riid, __deref_out void** ppv);
-EXTERN_C GUID CLSID_CSample;
+extern HRESULT StickIn_CreateInstance(__in REFIID riid, __deref_out void** ppv);
+EXTERN_C GUID CLSID_StickIn;
 
 class CClassFactory : public IClassFactory
 {
@@ -56,7 +56,7 @@ public:
         HRESULT hr;
         if (!pUnkOuter)
         {
-            hr = CSample_CreateInstance(riid, ppv);
+            hr = StickIn_CreateInstance(riid, ppv);
         }
         else
         {
@@ -92,7 +92,7 @@ HRESULT CClassFactory_CreateInstance(__in REFCLSID rclsid, __in REFIID riid, __d
 
     HRESULT hr;
 
-    if (CLSID_CSample == rclsid)
+    if (CLSID_StickIn == rclsid)
     {
         CClassFactory* pcf = new CClassFactory();
         if (pcf)

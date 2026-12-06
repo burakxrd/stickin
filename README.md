@@ -1,19 +1,19 @@
-# USB Credential Provider
+# StickIn
 
-Windows oturumunu bir USB bellekle açan credential provider (LogonUI eklentisi) ve anahtarı oluşturan provisioning tool.
+Windows oturumunu bir USB bellekle açan bir oturum açma seçeneği (credential provider, LogonUI eklentisi) ve anahtarı oluşturan `StickInKey` aracı. Türkçe arayüzde adı **Takgir**.
 Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 
 ## Nasıl çalışır
 
 - **USB'de parola yok.** USB'de `winlogin.key` var: rastgele 32 byte token ve kullanıcının SID'i.
-- **Parola makinede**, LSA private data içinde (`L$UsbCredProv_<SID>`): sadece SYSTEM ve yöneticiler okuyabilir.
-  AES-256-GCM ile şifreli, anahtar `HMAC-SHA256(token, "UsbCredProv v2" || USB donanım seri no || SID)`.
+- **Parola makinede**, LSA private data içinde (`L$StickIn_<SID>`): sadece SYSTEM ve yöneticiler okuyabilir.
+  AES-256-GCM ile şifreli, anahtar `HMAC-SHA256(token, "StickIn v2" || USB donanım seri no || SID)`.
 - Sonuç:
   - USB tek başına parolayı vermez.
   - Anahtar dosyası başka bir flash'a kopyalanırsa çalışmaz (seri no farklı).
   - Makinedeki sıradan programlar kaydı okuyamaz.
 - **Hesap kilitlenmez:** USB'deki parola reddedilirse (ör. Windows parolası değişti) o kayıt bloklanır
-  (`HKLM\SOFTWARE\UsbCredProv\Blocked`) ve bir daha denenmez. Provisioning tool ile yeniden kayıt bloğu kaldırır.
+  (`HKLM\SOFTWARE\StickIn\Blocked`) ve bir daha denenmez. `StickInKey.exe` ile yeniden kayıt bloğu kaldırır.
 
 ### Giriş davranışı
 
@@ -53,13 +53,13 @@ bu yüzden `SetSelected` hiç autologon istemez. `CredentialsChanged` sonrası
 (`GetLastInputInfo`) izlerse provider'dan yeniden listelemeyi ister; o listeleme bir kez autologon döndürür.
 Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
 
-İz kaydı: `HKLM\SOFTWARE\UsbCredProv` altında `Trace` (DWORD) = 1 ise çağrı sırası
-`C:\ProgramData\UsbCredProv\trace.log` dosyasına yazılır (parola yazılmaz).
+İz kaydı: `HKLM\SOFTWARE\StickIn` altında `Trace` (DWORD) = 1 ise çağrı sırası
+`C:\ProgramData\StickIn\trace.log` dosyasına yazılır (parola yazılmaz).
 
 ## Derleme
 
 GitHub Actions her push'ta Windows'ta derler (`.github/workflows/build.yml`): `Debug|x64` ve `Release|x64`,
-`/W4 /WX`, statik CRT. Release çıktıları run sayfasında `usb-credential-provider-x64` artifact'i olarak iner.
+`/W4 /WX`, statik CRT. Release çıktıları run sayfasında `stickin-x64` artifact'i olarak iner.
 
 Testler: `tests/UsbKeyTests.cpp` aynı workflow'da derlenip yönetici olarak çalışır (40 test). Geçici bir yerel
 kullanıcı ve LSA kaydı oluşturur, sonunda siler; USB bellek yerine sahte seri numaralı klasörler kullanır.
@@ -68,21 +68,21 @@ numaralı bellekteki kopya, kopya + asıl birlikte, başka kullanıcının belle
 yeniden kayıt, parola uzunluk sınırları, kayıt silme. Microsoft hesabına bağlı kullanıcı CI'da kurulamadığı için
 orada test edilmiyor; VM'de gerçek hesapla elle doğrulandı.
 
-Lokal: Visual Studio 2022 (v143), `CredentialProvider2/CredentialProvider/cpp/SampleV2CredentialProvider.sln`
-ve `ProvisioningTool/ProvisioningTool.sln`, x64.
+Lokal: Visual Studio 2022 (v143), kökteki `StickIn.sln` (provider `src/provider`, tool `src/tool`,
+ortak kod `src/shared`), x64. Çıktılar `x64/<Config>/StickIn.dll` ve `StickInKey.exe`.
 
 ## Kurulum
 
-Paket (CI artifact'i `usb-credential-provider-x64`) tek klasördür. USB belleği takın ve `Install.cmd`'ye
+Paket (CI artifact'i `stickin-x64`) tek klasördür. USB belleği takın ve `Install.cmd`'ye
 çift tıklayın (yönetici izni ister):
 
 1. **Geri yükleme noktası:** bilgisayar başına bir kez oluşturulur. Sistem Geri Yükleme kapalıysa açmak için izin
    istenir. Windows'un "24 saatte bir" sınırı bu tek çağrı için kaldırılır, oluşan nokta listede doğrulanır ve tarihi
-   `HKLM\SOFTWARE\UsbCredProv\RestorePointCreated` değerine yazılır. Sonraki kurulum ve güncellemeler bu notu görür
+   `HKLM\SOFTWARE\StickIn\RestorePointCreated` değerine yazılır. Sonraki kurulum ve güncellemeler bu notu görür
    ve yeni nokta denemez. Nokta oluşturulamazsa kurulum, kullanıcı açıkça onaylamadıkça yapılmaz.
 2. **Kurulum:** DLL `System32`'ye kopyalanır (eski DLL kilitliyse `.old` olarak yeniden adlandırılır), eski Microsoft
    örnek CLSID'si silinir, provider kaydedilir.
-3. **USB anahtar:** istenirse `ProvisioningTool.exe` hemen açılır: sürücü → kullanıcı → parola. Tool parolayı
+3. **USB anahtar:** istenirse `StickInKey.exe` hemen açılır: sürücü → kullanıcı → parola. Tool parolayı
    Windows'a doğrulatır ve sonunda anahtarı test eder.
 
 Güncelleme için yeni paketteki `Install.cmd` yeterli; anahtarlar korunur.
@@ -90,11 +90,11 @@ Eski (v1, DPAPI) `winlogin.key` dosyaları bu sürümle çalışmaz. Tool ile ye
 
 ## Kaldırma
 
-`Uninstall.cmd`: tüm kullanıcıların saklı kayıtlarını (`ProvisioningTool.exe --remove-all`), provider kaydını,
+`Uninstall.cmd`: tüm kullanıcıların saklı kayıtlarını (`StickInKey.exe --remove-all`), provider kaydını,
 blok listesini ve DLL'i siler. Geri yükleme noktası notu kalır, yeniden kurulumda tekrar nokta oluşturulmaz.
 USB'deki `winlogin.key` artık işe yaramaz, silinebilir.
 
-Elle: `ProvisioningTool.exe` → `[2]`, sonra `Unregister.reg`, oturumu kapatıp açtıktan sonra DLL'i silin.
+Elle: `StickInKey.exe` → `[2]`, sonra `Unregister.reg`, oturumu kapatıp açtıktan sonra DLL'i silin.
 
 ## Kurtarma (LogonUI açılmazsa)
 
@@ -125,7 +125,7 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
    - [x] Windows parolasını değiştir, USB ile dene: tek başarısız deneme, sonra "bloklandı" mesajı;
          Olay Görüntüleyicisi → Security 4625 sadece **bir** kez.
    - [x] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
-   - [x] Standart kullanıcıyla `L$UsbCredProv_*` okunamıyor (`LsaOpenPolicy` → hata 5). Yönetici okuyabiliyor (beklenen).
+   - [x] Standart kullanıcıyla `L$StickIn_*` okunamıyor (`LsaOpenPolicy` → hata 5). Yönetici okuyabiliyor (beklenen).
    - [x] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
    - [x] Anahtarı olan yerel hesabı Microsoft hesabına bağla: tile "sadece yerel hesaplar" diyor, otomatik giriş yok,
          "Giriş"e basınca parola gönderilmiyor (yeni 4625 yok), PIN ile giriş çalışıyor, tool anahtar oluşturmayı reddediyor.

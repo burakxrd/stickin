@@ -22,7 +22,7 @@
     <VCProjectVersion>17.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
     <ProjectGuid>{9a00cd04-df92-4385-a8eb-839594126e7d}</ProjectGuid>
-    <RootNamespace>ProvisioningTool</RootNamespace>
+    <RootNamespace>StickInKey</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -131,11 +131,11 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="ProvisioningTool.cpp" />
-    <ClCompile Include="..\..\shared\UsbKey.cpp" />
+    <ClCompile Include="StickInKey.cpp" />
+    <ClCompile Include="..\shared\UsbKey.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\..\shared\UsbKey.h" />
+    <ClInclude Include="..\shared\UsbKey.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

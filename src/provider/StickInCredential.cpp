@@ -1,5 +1,5 @@
 //
-// CSampleCredential: one USB key tile for one enrolled user.
+// CStickInCredential: one USB key tile for one enrolled user.
 //
 // Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
 // Corporation), reduced to what the USB key login needs.
@@ -11,7 +11,7 @@
 #define WIN32_NO_STATUS
 #endif
 #include <unknwn.h>
-#include "CSampleCredential.h"
+#include "StickInCredential.h"
 #include "guid.h"
 #include "Trace.h"
 
@@ -36,7 +36,7 @@ namespace
         case usbkey::E_USBKEY_NO_DEVICE:
             return L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.";
         case usbkey::E_USBKEY_BAD_FILE:
-            return L"USB'deki anahtar dosyası bozuk. ProvisioningTool ile yeniden oluşturun.";
+            return L"USB'deki anahtar dosyası bozuk. StickInKey ile yeniden oluşturun.";
         case usbkey::E_USBKEY_OTHER_USER:
             return L"Bu USB anahtar başka bir kullanıcıya ait.";
         case usbkey::E_USBKEY_NO_SERIAL:
@@ -52,14 +52,14 @@ namespace
                    L"\"Oturum açma seçenekleri\"nden PIN veya parolayla girin.";
         case usbkey::E_USBKEY_BLOCKED:
             return L"Bu anahtardaki parola reddedildi (parola değişmiş olabilir). Hesabın kilitlenmemesi için "
-                   L"anahtar devre dışı. ProvisioningTool ile yeniden kaydedin.";
+                   L"anahtar devre dışı. StickInKey ile yeniden kaydedin.";
         default:
             return L"USB anahtar okunamadı.";
         }
     }
 }
 
-CSampleCredential::CSampleCredential():
+CStickInCredential::CStickInCredential():
     _cRef(1),
     _cpus(CPUS_INVALID),
     _pszUserSid(nullptr),
@@ -82,7 +82,7 @@ CSampleCredential::CSampleCredential():
     ZeroMemory(_rgbMemBlockedId, sizeof(_rgbMemBlockedId));
 }
 
-CSampleCredential::~CSampleCredential()
+CStickInCredential::~CStickInCredential()
 {
     for (DWORD i = 0; i < ARRAYSIZE(_rgFieldStrings); i++)
     {
@@ -98,7 +98,7 @@ CSampleCredential::~CSampleCredential()
     DllRelease();
 }
 
-HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
+HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
                                       _In_ CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR const *rgcpfd,
                                       _In_ FIELD_STATE_PAIR const *rgfsp,
                                       _In_ ICredentialProviderUser *pcpUser)
@@ -153,7 +153,7 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     return hr;
 }
 
-HRESULT CSampleCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpce)
+HRESULT CStickInCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpce)
 {
     Trace(L"C Advise");
     _dwInputAtAdvise = LastInputTick();
@@ -165,7 +165,7 @@ HRESULT CSampleCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpc
     return pcpce->QueryInterface(IID_PPV_ARGS(&_pCredProvCredentialEvents));
 }
 
-HRESULT CSampleCredential::UnAdvise()
+HRESULT CStickInCredential::UnAdvise()
 {
     Trace(L"C UnAdvise");
     if (_pCredProvCredentialEvents)
@@ -176,7 +176,7 @@ HRESULT CSampleCredential::UnAdvise()
     return S_OK;
 }
 
-void CSampleCredential::_SetStatus(_In_ PCWSTR pszStatus)
+void CStickInCredential::_SetStatus(_In_ PCWSTR pszStatus)
 {
     if (_rgFieldStrings[SFI_STATUS_TEXT] && wcscmp(_rgFieldStrings[SFI_STATUS_TEXT], pszStatus) == 0)
     {
@@ -196,7 +196,7 @@ void CSampleCredential::_SetStatus(_In_ PCWSTR pszStatus)
 
 // Opens the key for this user. Optionally returns the record id and the
 // password (caller frees it with usbkey::FreePassword).
-HRESULT CSampleCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId,
+HRESULT CStickInCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId,
                                      _Outptr_opt_result_maybenull_ PWSTR* ppszPassword)
 {
     if (ppszPassword)
@@ -236,7 +236,7 @@ HRESULT CSampleCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdByt
     return hr;
 }
 
-HRESULT CSampleCredential::RefreshStatus()
+HRESULT CStickInCredential::RefreshStatus()
 {
     HRESULT hrKey = _CheckKey(nullptr, nullptr);
     Trace(L"C RefreshStatus hr=0x%08lX suppress=%d", static_cast<unsigned long>(hrKey), _fSuppressAutoLogon ? 1 : 0);
@@ -244,7 +244,7 @@ HRESULT CSampleCredential::RefreshStatus()
     return hrKey;
 }
 
-bool CSampleCredential::CanAutoLogon()
+bool CStickInCredential::CanAutoLogon()
 {
     return SUCCEEDED(RefreshStatus()) && !_fSuppressAutoLogon;
 }
@@ -257,7 +257,7 @@ bool CSampleCredential::CanAutoLogon()
 // lifted, or the user picking this tile) we ask the provider to re-enumerate
 // and autologon from GetCredentialCount, which LogonUI honours in both cases.
 // Input from before LogonUI attached (the Win+L itself) does not count.
-HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
+HRESULT CStickInCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
     *pbAutoLogon = FALSE;
     bool fCanAutoLogon = CanAutoLogon();
@@ -273,13 +273,13 @@ HRESULT CSampleCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
     return S_OK;
 }
 
-HRESULT CSampleCredential::SetDeselected()
+HRESULT CStickInCredential::SetDeselected()
 {
     Trace(L"C SetDeselected");
     return S_OK;
 }
 
-HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
+HRESULT CStickInCredential::GetFieldState(DWORD dwFieldID,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_STATE *pcpfs,
                                          _Out_ CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE *pcpfis)
 {
@@ -292,7 +292,7 @@ HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
     return E_INVALIDARG;
 }
 
-HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ PWSTR *ppwsz)
+HRESULT CStickInCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ PWSTR *ppwsz)
 {
     *ppwsz = nullptr;
     if (dwFieldID < ARRAYSIZE(_rgFieldStrings) && _rgFieldStrings[dwFieldID] != nullptr)
@@ -302,7 +302,7 @@ HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullon
     return E_INVALIDARG;
 }
 
-HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ HBITMAP *phbmp)
+HRESULT CStickInCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ HBITMAP *phbmp)
 {
     *phbmp = nullptr;
     if (SFI_TILEIMAGE != dwFieldID)
@@ -318,7 +318,7 @@ HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullon
     return S_OK;
 }
 
-HRESULT CSampleCredential::GetSubmitButtonValue(DWORD dwFieldID, _Out_ DWORD* pdwAdjacentTo)
+HRESULT CStickInCredential::GetSubmitButtonValue(DWORD dwFieldID, _Out_ DWORD* pdwAdjacentTo)
 {
     if (SFI_SUBMIT_BUTTON == dwFieldID)
     {
@@ -329,47 +329,47 @@ HRESULT CSampleCredential::GetSubmitButtonValue(DWORD dwFieldID, _Out_ DWORD* pd
 }
 
 // The tile has no edit, checkbox, combobox or command link fields.
-HRESULT CSampleCredential::SetStringValue(DWORD, _In_ PCWSTR)
+HRESULT CStickInCredential::SetStringValue(DWORD, _In_ PCWSTR)
 {
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::GetCheckboxValue(DWORD, _Out_ BOOL *pbChecked, _Outptr_result_nullonfailure_ PWSTR *ppwszLabel)
+HRESULT CStickInCredential::GetCheckboxValue(DWORD, _Out_ BOOL *pbChecked, _Outptr_result_nullonfailure_ PWSTR *ppwszLabel)
 {
     *pbChecked = FALSE;
     *ppwszLabel = nullptr;
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::SetCheckboxValue(DWORD, BOOL)
+HRESULT CStickInCredential::SetCheckboxValue(DWORD, BOOL)
 {
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::GetComboBoxValueCount(DWORD, _Out_ DWORD *pcItems, _Deref_out_range_(<, *pcItems) _Out_ DWORD *pdwSelectedItem)
+HRESULT CStickInCredential::GetComboBoxValueCount(DWORD, _Out_ DWORD *pcItems, _Deref_out_range_(<, *pcItems) _Out_ DWORD *pdwSelectedItem)
 {
     *pcItems = 0;
     *pdwSelectedItem = 0;
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::GetComboBoxValueAt(DWORD, DWORD, _Outptr_result_nullonfailure_ PWSTR *ppwszItem)
+HRESULT CStickInCredential::GetComboBoxValueAt(DWORD, DWORD, _Outptr_result_nullonfailure_ PWSTR *ppwszItem)
 {
     *ppwszItem = nullptr;
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::SetComboBoxSelectedValue(DWORD, DWORD)
+HRESULT CStickInCredential::SetComboBoxSelectedValue(DWORD, DWORD)
 {
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::CommandLinkClicked(DWORD)
+HRESULT CStickInCredential::CommandLinkClicked(DWORD)
 {
     return E_NOTIMPL;
 }
 
-HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIALIZATION_RESPONSE* pcpgsr,
+HRESULT CStickInCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIALIZATION_RESPONSE* pcpgsr,
     _Out_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs,
     _Outptr_result_maybenull_ PWSTR* ppwszOptionalStatusText,
     _Out_ CREDENTIAL_PROVIDER_STATUS_ICON* pcpsiOptionalStatusIcon)
@@ -428,7 +428,7 @@ HRESULT CSampleCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIAL
         if (SUCCEEDED(hr))
         {
             pcpcs->ulAuthenticationPackage = ulAuthPackage;
-            pcpcs->clsidCredentialProvider = CLSID_CSample;
+            pcpcs->clsidCredentialProvider = CLSID_StickIn;
             *pcpgsr = CPGSR_RETURN_CREDENTIAL_FINISHED;
             _fRecordSubmitted = true;
             CopyMemory(_rgbSubmittedRecordId, recordId, sizeof(recordId));
@@ -467,7 +467,7 @@ static const REPORT_RESULT_STATUS_INFO s_rgLogonStatusInfo[] =
     { STATUS_ACCOUNT_LOCKED_OUT,  STATUS_SUCCESS,          L"Hesap kilitlendi.", CPSI_ERROR   },
 };
 
-HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
+HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
                                         NTSTATUS ntsSubstatus,
                                         _Outptr_result_maybenull_ PWSTR *ppwszOptionalStatusText,
                                         _Out_ CREDENTIAL_PROVIDER_STATUS_ICON *pcpsiOptionalStatusIcon)
@@ -519,7 +519,7 @@ HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
     return S_OK;
 }
 
-HRESULT CSampleCredential::GetUserSid(_Outptr_result_nullonfailure_ PWSTR *ppszSid)
+HRESULT CStickInCredential::GetUserSid(_Outptr_result_nullonfailure_ PWSTR *ppszSid)
 {
     *ppszSid = nullptr;
     if (_pszUserSid != nullptr)

@@ -7,14 +7,14 @@
 // 32-byte token and the SID of the user it was made for.
 //
 // The password is stored on the machine as LSA private data
-// ("L$UsbCredProv_<SID>"), readable only by SYSTEM and administrators.
+// ("L$StickIn_<SID>"), readable only by SYSTEM and administrators.
 // It is encrypted with AES-256-GCM under
-//     K = HMAC-SHA256(token, "UsbCredProv v2" || usbSerial || SID)
+//     K = HMAC-SHA256(token, "StickIn v2" || usbSerial || SID)
 // so the stored record is useless without the stick, and a copy of the key
 // file on another stick (different hardware serial) does not decrypt.
 //
 // A record that produced a wrong-password logon is "blocked" (its record id
-// is written under HKLM\SOFTWARE\UsbCredProv\Blocked) and never submitted
+// is written under HKLM\SOFTWARE\StickIn\Blocked) and never submitted
 // again, so a stale key cannot lock the account out. Provisioning a new key
 // replaces the record and clears the block.
 

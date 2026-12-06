@@ -1,4 +1,4 @@
-LIBRARY SampleV2CredentialProvider.dll
+LIBRARY StickIn.dll
 
 EXPORTS
     DllCanUnloadNow                                 PRIVATE

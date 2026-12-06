@@ -8,10 +8,11 @@
 $ErrorActionPreference = 'Stop'
 
 $Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ProductName = 'USB Key Login'
-$DllName     = 'SampleV2CredentialProvider.dll'
+$ProductName = 'StickIn'
+$DllName     = 'StickIn.dll'
+$OldDllName  = 'SampleV2CredentialProvider.dll'   # name used by builds before the rename
 $Clsids      = @('{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}', '{5fd3d285-0dd9-4362-8855-e0abaacd4af6}')
-$StateKey    = 'HKLM:\SOFTWARE\UsbCredProv'
+$StateKey    = 'HKLM:\SOFTWARE\StickIn'
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
 
@@ -30,12 +31,12 @@ try {
     }
 
     Write-Step 'Stored passwords'
-    $tool = Join-Path $Here 'ProvisioningTool.exe'
+    $tool = Join-Path $Here 'StickInKey.exe'
     if (Test-Path -LiteralPath $tool) {
         & $tool --remove-all
         if ($LASTEXITCODE -ne 0) { Write-Warn 'Some records could not be removed (see above).' }
     } else {
-        Write-Warn 'ProvisioningTool.exe is missing next to this script; stored records were not removed.'
+        Write-Warn 'StickInKey.exe is missing next to this script; stored records were not removed.'
     }
 
     Write-Step 'Registration'
@@ -50,7 +51,8 @@ try {
 
     Write-Step 'Files'
     $target = Join-Path $env:SystemRoot "System32\$DllName"
-    foreach ($file in @($target, "$target.old")) {
+    $oldDll = Join-Path $env:SystemRoot "System32\$OldDllName"
+    foreach ($file in @($target, "$target.old", $oldDll)) {
         if (Test-Path -LiteralPath $file) {
             try {
                 Remove-Item -LiteralPath $file -Force
@@ -59,7 +61,7 @@ try {
             }
         }
     }
-    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'UsbCredProv') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'StickIn') -Recurse -Force -ErrorAction SilentlyContinue
     Write-Ok 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.'
     exit 0
 } catch {

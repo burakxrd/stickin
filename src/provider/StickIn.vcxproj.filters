@@ -18,10 +18,10 @@
     <ClInclude Include="common.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="CSampleCredential.h">
+    <ClInclude Include="StickInCredential.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="CSampleProvider.h">
+    <ClInclude Include="StickInProvider.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="guid.h">
@@ -36,7 +36,7 @@
     <ClInclude Include="Dll.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\..\shared\UsbKey.h">
+    <ClInclude Include="..\shared\UsbKey.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
@@ -44,10 +44,10 @@
     <ClCompile Include="guid.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CSampleProvider.cpp">
+    <ClCompile Include="StickInProvider.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CSampleCredential.cpp">
+    <ClCompile Include="StickInCredential.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="helpers.cpp">
@@ -56,7 +56,7 @@
     <ClCompile Include="Dll.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\..\shared\UsbKey.cpp">
+    <ClCompile Include="..\shared\UsbKey.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
@@ -68,7 +68,7 @@
   <ItemGroup>
     <None Include="Unregister.reg" />
     <None Include="register.reg" />
-    <None Include="samplev2credentialprovider.def">
+    <None Include="StickIn.def">
       <Filter>Source Files</Filter>
     </None>
   </ItemGroup>

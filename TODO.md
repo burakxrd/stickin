@@ -12,7 +12,7 @@
 - [x] Sadece yerel hesaplar: tool Microsoft / domain / Entra ID hesaplarını reddediyor, provider sonradan bağlanan hesapta giriş denemiyor.
 - [x] Birim testleri (`tests/UsbKeyTests.cpp`, CI'da yönetici olarak, 40 test).
 - [x] Kurulum (`setup/Install.cmd`: tek seferlik geri yükleme noktası, kayıt, anahtar oluşturma) ve kaldırma (`Uninstall.cmd`), VM'de doğrulandı.
-- [x] Opt-in iz kaydı (`HKLM\SOFTWARE\UsbCredProv\Trace`).
+- [x] Opt-in iz kaydı (`HKLM\SOFTWARE\StickIn\Trace`).
 - [x] Yanlış parola tek denemeden sonra kaydı blokluyor (hesap kilitlenmesi yok).
 - [x] Hedef kullanıcı filtresi: tile sadece provisioning tool ile kaydedilmiş SID'ler için.
 - [x] Watcher thread: kendi referansları + DLL pin; timeout'ta use-after-free yok; çift `Advise` thread sızdırmıyor.
@@ -32,7 +32,8 @@
       (CredPack + `MicrosoftAccount\` kullanıcı adı, geri alındı 9cf8397); parolalı bir test hesabıyla VM'de doğrulanırsa açılabilir.
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
-- [ ] İsimlendirme: `CSample*` sınıfları ve `SampleV2CredentialProvider.dll` → `UsbKeyCredentialProvider`.
+- [x] İsim: StickIn (TR arayüzde Takgir). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
+- [ ] Dil: Windows dili Türkçeyse TR, değilse EN; ayar ile değiştirilebilir.
 - [ ] Erken tuş: kilitlenirken ekran uzun süre siyah kalırsa ve kullanıcı tile yüklenmeden tuşa basarsa perde
       kalkıyor ama otomatik giriş olmuyor (giriş, tile'a bağlanmadan önceki tuşu saymıyor). Bir kez görüldü
       (kurulumdan hemen sonraki ilk kilitleme); o durumda klavye odağı hiçbir düğmede değildi, Enter işe yaramadı.

@@ -1,5 +1,5 @@
 //
-// CSampleProvider: shows a USB key tile for each user enrolled with the
+// CStickInProvider: shows a USB key tile for each user enrolled with the
 // provisioning tool and watches for the key being plugged in.
 //
 // Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
@@ -12,9 +12,9 @@
 #include <strsafe.h>
 #include <new>
 
-#include "CSampleCredential.h"
+#include "StickInCredential.h"
 
-class CSampleProvider : public ICredentialProvider,
+class CStickInProvider : public ICredentialProvider,
     public ICredentialProviderSetUserArray,
     public IAutoLogonSink
 {
@@ -39,8 +39,8 @@ public:
     {
         static const QITAB qit[] =
         {
-            QITABENT(CSampleProvider, ICredentialProvider),
-            QITABENT(CSampleProvider, ICredentialProviderSetUserArray),
+            QITABENT(CStickInProvider, ICredentialProvider),
+            QITABENT(CStickInProvider, ICredentialProviderSetUserArray),
             {0},
         };
         return QISearch(this, qit, riid, ppv);
@@ -67,11 +67,11 @@ public:
     // IAutoLogonSink
     void RequestAutoLogon() override;
 
-    friend HRESULT CSample_CreateInstance(_In_ REFIID riid, _Outptr_ void** ppv);
+    friend HRESULT StickIn_CreateInstance(_In_ REFIID riid, _Outptr_ void** ppv);
 
 protected:
-    CSampleProvider();
-    __override ~CSampleProvider();
+    CStickInProvider();
+    __override ~CStickInProvider();
 
 private:
     static constexpr DWORD kMaxCredentials = 8;
@@ -99,7 +99,7 @@ private:
 
 private:
     long                                _cRef;
-    CSampleCredential*                  _rgpCredentials[kMaxCredentials];
+    CStickInCredential*                  _rgpCredentials[kMaxCredentials];
     DWORD                               _cCredentials;
     bool                                _fRecreateEnumeratedCredentials;
     CREDENTIAL_PROVIDER_USAGE_SCENARIO  _cpus;

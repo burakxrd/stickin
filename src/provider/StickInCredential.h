@@ -1,5 +1,5 @@
 //
-// CSampleCredential: one USB key tile for one enrolled user.
+// CStickInCredential: one USB key tile for one enrolled user.
 //
 // Based on the Microsoft SampleV2CredentialProvider (Copyright (c) Microsoft
 // Corporation), reduced to what the USB key login needs.
@@ -13,7 +13,7 @@
 #include "common.h"
 #include "dll.h"
 #include "resource.h"
-#include "../../../shared/UsbKey.h"
+#include "../shared/UsbKey.h"
 
 // Implemented by the provider: asks LogonUI to re-enumerate and log on.
 struct IAutoLogonSink
@@ -21,7 +21,7 @@ struct IAutoLogonSink
     virtual void RequestAutoLogon() = 0;
 };
 
-class CSampleCredential : public ICredentialProviderCredential2
+class CStickInCredential : public ICredentialProviderCredential2
 {
 public:
     // IUnknown
@@ -44,8 +44,8 @@ public:
     {
         static const QITAB qit[] =
         {
-            QITABENT(CSampleCredential, ICredentialProviderCredential),
-            QITABENT(CSampleCredential, ICredentialProviderCredential2),
+            QITABENT(CStickInCredential, ICredentialProviderCredential),
+            QITABENT(CStickInCredential, ICredentialProviderCredential2),
             {0},
         };
         return QISearch(this, qit, riid, ppv);
@@ -92,7 +92,7 @@ public:
                        _In_ CREDENTIAL_PROVIDER_FIELD_DESCRIPTOR const *rgcpfd,
                        _In_ FIELD_STATE_PAIR const *rgfsp,
                        _In_ ICredentialProviderUser *pcpUser);
-    CSampleCredential();
+    CStickInCredential();
 
     // Checks the USB key for this user and updates the status line.
     // Returns S_OK when the key is usable, a usbkey::E_USBKEY_* otherwise.
@@ -111,7 +111,7 @@ public:
     PCWSTR UserSid() const { return _pszUserSid; }
 
 private:
-    virtual ~CSampleCredential();
+    virtual ~CStickInCredential();
     void _SetStatus(_In_ PCWSTR pszStatus);
     HRESULT _CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId, _Outptr_opt_result_maybenull_ PWSTR* ppszPassword);
 
