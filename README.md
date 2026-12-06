@@ -73,21 +73,28 @@ ve `ProvisioningTool/ProvisioningTool.sln`, x64.
 
 ## Kurulum
 
-Yönetici olarak:
+Paket (CI artifact'i `usb-credential-provider-x64`) tek klasördür. USB belleği takın ve `Install.cmd`'ye
+çift tıklayın (yönetici izni ister):
 
-1. `SampleV2CredentialProvider.dll` dosyasını `C:\Windows\System32\` altına kopyalayın.
-2. Eski sürüm kuruluysa önce `Unregister.reg` (eski Microsoft örnek CLSID'sini de siler).
-3. `register.reg` dosyasını çalıştırın.
-4. USB'yi takın, `ProvisioningTool.exe` çalıştırın (UAC ister), `[1]` seçin: sürücü → kullanıcı → parola.
-   Tool parolayı Windows'a doğrulatır ve sonunda anahtarı test eder.
+1. **Geri yükleme noktası:** bilgisayar başına bir kez oluşturulur. Sistem Geri Yükleme kapalıysa açmak için izin
+   istenir. Windows'un "24 saatte bir" sınırı bu tek çağrı için kaldırılır, oluşan nokta listede doğrulanır ve tarihi
+   `HKLM\SOFTWARE\UsbCredProv\RestorePointCreated` değerine yazılır. Sonraki kurulum ve güncellemeler bu notu görür
+   ve yeni nokta denemez. Nokta oluşturulamazsa kurulum, kullanıcı açıkça onaylamadıkça yapılmaz.
+2. **Kurulum:** DLL `System32`'ye kopyalanır (eski DLL kilitliyse `.old` olarak yeniden adlandırılır), eski Microsoft
+   örnek CLSID'si silinir, provider kaydedilir.
+3. **USB anahtar:** istenirse `ProvisioningTool.exe` hemen açılır: sürücü → kullanıcı → parola. Tool parolayı
+   Windows'a doğrulatır ve sonunda anahtarı test eder.
 
+Güncelleme için yeni paketteki `Install.cmd` yeterli; anahtarlar korunur.
 Eski (v1, DPAPI) `winlogin.key` dosyaları bu sürümle çalışmaz. Tool ile yeniden oluşturun.
 
 ## Kaldırma
 
-1. `ProvisioningTool.exe` → `[2]` (LSA kaydını siler).
-2. `Unregister.reg`.
-3. Oturumu kapatıp açtıktan sonra DLL'i `System32`'den silin.
+`Uninstall.cmd`: tüm kullanıcıların saklı kayıtlarını (`ProvisioningTool.exe --remove-all`), provider kaydını,
+blok listesini ve DLL'i siler. Geri yükleme noktası notu kalır, yeniden kurulumda tekrar nokta oluşturulmaz.
+USB'deki `winlogin.key` artık işe yaramaz, silinebilir.
+
+Elle: `ProvisioningTool.exe` → `[2]`, sonra `Unregister.reg`, oturumu kapatıp açtıktan sonra DLL'i silin.
 
 ## Kurtarma (LogonUI açılmazsa)
 

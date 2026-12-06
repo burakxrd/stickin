@@ -11,6 +11,7 @@
 - [x] Açılışta da perde bekleniyor (`SetSelected` artık autologon istemiyor; VM'de doğrulandı).
 - [x] Sadece yerel hesaplar: tool Microsoft / domain / Entra ID hesaplarını reddediyor, provider sonradan bağlanan hesapta giriş denemiyor.
 - [x] Birim testleri (`tests/UsbKeyTests.cpp`, CI'da yönetici olarak, 40 test).
+- [x] Kurulum (`setup/Install.cmd`: tek seferlik geri yükleme noktası, kayıt, anahtar oluşturma) ve kaldırma (`Uninstall.cmd`), VM'de doğrulandı.
 - [x] Opt-in iz kaydı (`HKLM\SOFTWARE\UsbCredProv\Trace`).
 - [x] Yanlış parola tek denemeden sonra kaydı blokluyor (hesap kilitlenmesi yok).
 - [x] Hedef kullanıcı filtresi: tile sadece provisioning tool ile kaydedilmiş SID'ler için.
@@ -32,7 +33,10 @@
 - [ ] Polling (500 ms) yerine `CM_Register_Notification` ile olay tabanlı USB algılama (pil).
 - [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
 - [ ] İsimlendirme: `CSample*` sınıfları ve `SampleV2CredentialProvider.dll` → `UsbKeyCredentialProvider`.
-- [ ] Kurulum script'i (`install.ps1`: DLL kopyala, reg import, kaldırma).
+- [ ] Erken tuş: kilitlenirken ekran uzun süre siyah kalırsa ve kullanıcı tile yüklenmeden tuşa basarsa perde
+      kalkıyor ama otomatik giriş olmuyor (giriş, tile'a bağlanmadan önceki tuşu saymıyor). Bir kez görüldü
+      (kurulumdan hemen sonraki ilk kilitleme); o durumda klavye odağı hiçbir düğmede değildi, Enter işe yaramadı.
+      Yeniden üretip trace ile incelenmeli.
 - [ ] Win32 yapılandırmalarını kaldır veya CI'a ekle (şu an sadece x64 derleniyor).
 - [ ] Release workflow: tag push → GitHub Release'e DLL + exe.
 - [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).
