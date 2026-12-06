@@ -31,8 +31,11 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 ### Sınırlamalar
 
 - **Sadece yerel hesaplar.** Microsoft hesabına bağlı, domain veya iş/okul (Entra ID) hesapları desteklenmiyor:
-  saklanan parolayla bu hesaplarda giriş test edilmedi. Tool bu hesaplara anahtar oluşturmayı reddeder ve nedenini
-  söyler. Anahtar oluşturulduktan sonra hesap Microsoft hesabına bağlanırsa tile "desteklenmiyor" mesajı gösterir
+  USB anahtar bir Windows parolası saklayıp gönderir; parolasız (sadece onay / Windows Hello ile giren) Microsoft
+  hesaplarında gönderecek parola yoktur, parolalı Microsoft hesaplarıyla da giriş test edilmedi. Tool bu hesaplara
+  anahtar oluşturmayı reddeder, nedenini ve yerel hesaba geçince ne değişeceğini anlatır, istenirse Ayarlar'daki
+  "Bunun yerine yerel hesapla oturum açın" sayfasını açar (`ms-settings:yourinfo`). Hesabı tool kendisi çevirmez:
+  Windows'un bunun için API'si yok ve karar kullanıcınındır. Anahtar oluşturulduktan sonra hesap Microsoft hesabına bağlanırsa tile "desteklenmiyor" mesajı gösterir
   ve parola hiç gönderilmez. Tespit: SID'in hesabı bu bilgisayarın yerel hesabı olmalı ve
   `NetUserGetInfo` (level 24) `usri24_internet_identity` = 0 dönmeli.
 - USB belleğin **donanım seri numarası** olmalı. Seri numarası olmayan ucuz bellekleri tool reddeder.

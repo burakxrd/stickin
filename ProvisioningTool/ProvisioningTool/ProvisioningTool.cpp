@@ -9,6 +9,7 @@
 // needs administrator rights.
 
 #include <windows.h>
+#include <shellapi.h>
 #include <sddl.h>
 #include <stdio.h>
 #include <wchar.h>
@@ -228,6 +229,13 @@ namespace
         return true;
     }
 
+    bool AskYesNo(PCWSTR pszQuestion)
+    {
+        wprintf(L"%s [y/N]: ", pszQuestion);
+        WCHAR sz[8];
+        return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y');
+    }
+
     // Only plain local accounts are supported; explains why anything else is refused.
     bool IsSupportedAccount(PCWSTR pszUser, PCWSTR pszSid)
     {
@@ -236,9 +244,20 @@ namespace
         case usbkey::AccountKind::Local:
             return true;
         case usbkey::AccountKind::MicrosoftAccount:
-            wprintf(L"ERROR: '%s' signs in with a Microsoft account. USB key login only supports\n"
-                    L"local accounts. To use it, switch this user to a local account first\n"
-                    L"(Settings > Accounts > Your info > Sign in with a local account instead).\n", pszUser);
+            // Converting is the user's decision and has no supported API:
+            // only open the Windows page that does it.
+            wprintf(L"\n'%s' signs in with a Microsoft account. USB key login works only with\n"
+                    L"local accounts, because it needs a Windows password (many Microsoft accounts\n"
+                    L"have none).\n\n"
+                    L"To use it, switch this user to a local account in Settings:\n"
+                    L"  Accounts > Your info > \"Sign in with a local account instead\".\n"
+                    L"Windows asks for a new local password. Files and apps stay; OneDrive and\n"
+                    L"settings sync stop until you sign in to them again. Then run this tool again.\n\n",
+                    pszUser);
+            if (AskYesNo(L"Open that Settings page now?"))
+            {
+                ShellExecuteW(nullptr, L"open", L"ms-settings:yourinfo", nullptr, nullptr, SW_SHOWNORMAL);
+            }
             return false;
         case usbkey::AccountKind::Organization:
             wprintf(L"ERROR: '%s' is a domain or work/school (Entra ID) account.\n"
@@ -266,13 +285,6 @@ namespace
         }
         DWORD dw = GetLastError();
         return (dw == ERROR_LOGON_FAILURE) ? S_FALSE : HRESULT_FROM_WIN32(dw);
-    }
-
-    bool AskYesNo(PCWSTR pszQuestion)
-    {
-        wprintf(L"%s [y/N]: ", pszQuestion);
-        WCHAR sz[8];
-        return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y');
     }
 
     // Reads and confirms the password, then checks it with Windows.
