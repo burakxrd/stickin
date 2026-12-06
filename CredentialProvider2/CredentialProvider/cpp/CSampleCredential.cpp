@@ -252,6 +252,7 @@ HRESULT CSampleCredential::GetFieldState(DWORD dwFieldID,
 
 HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ PWSTR *ppwsz)
 {
+    Trace(L"C GetStringValue %lu", dwFieldID);
     *ppwsz = nullptr;
     if (dwFieldID < ARRAYSIZE(_rgFieldStrings) && _rgFieldStrings[dwFieldID] != nullptr)
     {
@@ -262,6 +263,7 @@ HRESULT CSampleCredential::GetStringValue(DWORD dwFieldID, _Outptr_result_nullon
 
 HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullonfailure_ HBITMAP *phbmp)
 {
+    Trace(L"C GetBitmapValue %lu", dwFieldID);
     *phbmp = nullptr;
     if (SFI_TILEIMAGE != dwFieldID)
     {
@@ -278,6 +280,7 @@ HRESULT CSampleCredential::GetBitmapValue(DWORD dwFieldID, _Outptr_result_nullon
 
 HRESULT CSampleCredential::GetSubmitButtonValue(DWORD dwFieldID, _Out_ DWORD* pdwAdjacentTo)
 {
+    Trace(L"C GetSubmitButtonValue %lu", dwFieldID);
     if (SFI_SUBMIT_BUTTON == dwFieldID)
     {
         *pdwAdjacentTo = SFI_LARGE_TEXT;

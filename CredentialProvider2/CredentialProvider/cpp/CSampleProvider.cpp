@@ -170,8 +170,17 @@ DWORD WINAPI CSampleProvider::_ThreadProc(LPVOID lpParameter)
                        reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
 
     bool fWasPresent = usbkey::IsAnyKeyPresent();
+    LASTINPUTINFO lii = { sizeof(lii) };
+    DWORD dwLastInput = GetLastInputInfo(&lii) ? lii.dwTime : 0;
+    Trace(L"W start input=%lu", dwLastInput);
     while (WaitForSingleObject(pShared->hStop, kPollIntervalMs) == WAIT_TIMEOUT)
     {
+        // Experiment: does session input (curtain lift) show up here?
+        if (GetLastInputInfo(&lii) && lii.dwTime != dwLastInput)
+        {
+            dwLastInput = lii.dwTime;
+            Trace(L"W input tick=%lu", dwLastInput);
+        }
         bool fIsPresent = usbkey::IsAnyKeyPresent();
         if (fIsPresent != fWasPresent)
         {
