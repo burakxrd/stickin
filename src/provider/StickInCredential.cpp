@@ -265,8 +265,8 @@ bool CStickInCredential::CanAutoLogon()
 
 // LogonUI selects the tile once behind the lock screen curtain and again when
 // the user lifts the curtain. When unlocking it ignores pbAutoLogon from
-// SetSelected (seen on Windows 11 26300), but at boot it honours it at once,
-// before the curtain is lifted. So SetSelected never asks for autologon
+// SetSelected (seen on Windows 11 26300 and Windows 10 19045), but at boot
+// it honours it at once, before the curtain is lifted. So SetSelected never asks for autologon
 // itself. When the selection follows fresh user input (the curtain being
 // lifted, or the user picking this tile) we ask the provider to re-enumerate
 // and autologon from GetCredentialCount, which LogonUI honours in both cases.

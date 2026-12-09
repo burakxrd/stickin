@@ -44,7 +44,7 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 - Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
 - Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
 
-### Perde ve autologon (Windows 11'de gözlenen)
+### Perde ve autologon (Windows 11 ve 10'da gözlenen)
 
 LogonUI, kilitlenince tile'ı perdenin arkasında seçer (`SetSelected`) ve perde kalkınca bir kez daha seçer.
 Kilit açarken `SetSelected`'ın `pbAutoLogon` değerini yok sayar, açılışta ise perde kalkmadan hemen uygular;
@@ -129,7 +129,8 @@ Bu provider parola tile'ını gizlemez, normalde parola ile giriş hep mümkünd
 
 ## VM'de test planı
 
-Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
+Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows VM'de. Aşağıdaki senaryolar Windows 11 (26300)
+VM'de doğrulandı; Microsoft hesabı dışındakiler Windows 10 22H2 (19045) VM'de de geçti (bkz. sonraki bölüm).
 
 1. **Kurmadan önce snapshot alın.**
 2. Gerçek bellek yerine sanal bellek kullanılabilir: raw imaj, `bus='usb' removable='on'` ve `<serial>` ile
@@ -151,3 +152,19 @@ Gerçek makineye kurmadan önce KVM/virt-manager üzerinde bir Windows 11 VM'de:
          "Giriş"e basınca parola gönderilmiyor (yeni 4625 yok), PIN ile giriş çalışıyor, tool anahtar oluşturmayı reddediyor.
    - [x] Yerel hesap + Windows Hello PIN: PIN'le girilmiş olsa da kilitte bizim tile varsayılan, perde kalkınca
          otomatik giriş; PIN seçiliyken USB takılınca giriş; USB yokken "Oturum açma seçenekleri"nde PIN ve parola duruyor.
+
+### Windows 10 22H2 sonuçları (2026-12-09)
+
+Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, CI paketinin `Install.cmd`'si ile:
+
+- Kurulum: Sistem Geri Yükleme kapalıydı; açıldı, nokta oluşturuldu, provider kaydedildi, `StickInKey.exe` anahtarı
+  oluşturup doğruladı.
+- Win+L, soğuk açılış, kilit ekranındayken takma, USB yok mesajı, kopya anahtar ("eşleşmiyor"), kopya + asıl,
+  parola değişikliği (tek 4625, sonra blok; çıkar-tak ve "→" yeni deneme yapmıyor), yeniden kayıt, standart
+  kullanıcıyla LSA (`LsaOpenPolicy` → 5), ikinci yerel kullanıcı (tile sadece kayıtlı SID'de), oturum kapatma
+  sonrası giriş ekranında otomatik giriş, PIN (seçenekler listesinde USB + PIN + parola; PIN seçiliyken takma
+  giriş yapıyor; PIN ile girdikten sonra kilitte bizim tile varsayılan), İngilizce arayüz, `Uninstall.cmd`
+  (DLL, CLSID, LSA kaydı silindi, kilit ekranında tile yok): hepsi Windows 11'deki gibi çalıştı.
+- İz kaydı Win11 ile aynı çağrı sırasını gösteriyor: perde kalkarken `SetSelected userLifted=1` →
+  `CredentialsChanged` → `GetCredentialCount autologon=1`. Takma olayından girişe ~15 ms.
+- Test edilmedi: Microsoft hesabına bağlı yerel hesap (gerçek hesap gerekiyor).
