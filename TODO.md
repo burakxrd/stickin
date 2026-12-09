@@ -9,7 +9,7 @@
 - [x] Kilit ekranı USB takılıyken atlanmıyor; perde kalkınca Enter'sız giriş. Win11 `SetSelected` autologon'unu yok sayıyor; perde kalkarken yeni kullanıcı girişi varsa `CredentialsChanged` + `GetCredentialCount` autologon (VM'de doğrulandı). Ekran açıkken takılırsa tek seferlik autologon.
 - [x] Birden fazla bellek takılıyken (kopya + asıl) kullanıcıyı taşıyan her bellek deneniyor; watcher bellek kümesini izliyor.
 - [x] Açılışta da perde bekleniyor (`SetSelected` artık autologon istemiyor; VM'de doğrulandı).
-- [x] Sadece yerel hesaplar: tool Microsoft / domain / Entra ID hesaplarını reddediyor, provider sonradan bağlanan hesapta giriş denemiyor.
+- [x] Yerel ve Microsoft hesapları: tool domain / Entra ID hesaplarını reddediyor.
 - [x] Birim testleri (`tests/UsbKeyTests.cpp`, CI'da yönetici olarak, 40 test).
 - [x] Kurulum (`setup/Install.cmd`: tek seferlik geri yükleme noktası, kayıt, anahtar oluşturma) ve kaldırma (`Uninstall.cmd`), VM'de doğrulandı.
 - [x] Opt-in iz kaydı (`HKLM\SOFTWARE\StickIn\Trace`).
@@ -28,8 +28,9 @@
 
 ## Açık
 
-- [ ] Parolalı Microsoft hesabı desteği (opsiyonel): parolasız hesaplarda asla mümkün değil. Denemesi c33eced'de
-      (CredPack + `MicrosoftAccount\` kullanıcı adı, geri alındı 9cf8397); parolalı bir test hesabıyla VM'de doğrulanırsa açılabilir.
+- [x] Parolalı Microsoft hesabı desteği: CredPack + `MicrosoftAccount\e-posta`; tool uyarı + onay. Win10 VM'de gerçek
+      hesapla doğrulandı (kilit, takma, soğuk açılış, çevrimdışı). Parolasız hesaplarda mümkün değil.
+- [ ] Microsoft hesabı: parola internetten değişince blok (tek 4625) ve Windows 11'de deneme.
 - [x] Olay tabanlı USB algılama: `CM_Register_Notification` (volume arayüzü); olaydan sonra 10 sn boyunca 250 ms, boşta 5 sn yedek yoklama.
 - [x] Windows 10 22H2 (19045) VM testi: kurulum, tüm kilit/açılış senaryoları, PIN, dil, kaldırma geçti
       (Microsoft hesabı hariç; README'de "Windows 10 22H2 sonuçları").

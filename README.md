@@ -26,19 +26,26 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
 | USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
-| Hesap Microsoft / iş / okul hesabı | Tile'da "sadece yerel hesaplarla çalışır" yazar, giriş denenmez. |
+| Hesap domain / iş / okul hesabı | Tile'da "sadece yerel ve Microsoft hesaplarıyla çalışır" yazar, giriş denenmez. |
 | Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
 
 ### Sınırlamalar
 
-- **Sadece yerel hesaplar.** Microsoft hesabına bağlı, domain veya iş/okul (Entra ID) hesapları desteklenmiyor:
-  USB anahtar bir Windows parolası saklayıp gönderir; parolasız (sadece onay / Windows Hello ile giren) Microsoft
-  hesaplarında gönderecek parola yoktur, parolalı Microsoft hesaplarıyla da giriş test edilmedi. Tool bu hesaplara
-  anahtar oluşturmayı reddeder, nedenini ve yerel hesaba geçince ne değişeceğini anlatır, istenirse Ayarlar'daki
-  "Bunun yerine yerel hesapla oturum açın" sayfasını açar (`ms-settings:yourinfo`). Hesabı tool kendisi çevirmez:
-  Windows'un bunun için API'si yok ve karar kullanıcınındır. Anahtar oluşturulduktan sonra hesap Microsoft hesabına bağlanırsa tile "desteklenmiyor" mesajı gösterir
-  ve parola hiç gönderilmez. Tespit: SID'in hesabı bu bilgisayarın yerel hesabı olmalı ve
-  `NetUserGetInfo` (level 24) `usri24_internet_identity` = 0 dönmeli.
+- **Yerel hesaplar ve Microsoft hesabına bağlı yerel hesaplar.** Domain ve iş/okul (Entra ID) hesapları desteklenmiyor;
+  tool bunlara anahtar oluşturmaz, tile giriş denemez.
+- **Microsoft hesabı:** anahtar Microsoft hesabının **parolasını** tutar ve `MicrosoftAccount\<e-posta>` olarak,
+  Microsoft örneğindeki gibi `CredPackAuthenticationBuffer(CRED_PACK_ID_PROVIDER_CREDENTIALS)` ile gönderir.
+  Parolasız (sadece onay / Windows Hello) hesaplarda gönderecek parola yok, kullanılamaz. Tool parolayı
+  `LogonUser("MicrosoftAccount", e-posta)` ile doğrular ve önce uyarıp onay ister: bu parola internette de geçerlidir;
+  hem bilgisayarı (yönetici) hem belleği ele geçiren biri onu çıkarabilir. Parola internetten değiştirilirse ilk
+  denemede reddedilir ve anahtar bloklanır (yerel hesaptaki gibi); tool ile yeniden oluşturun. Anahtar hesap yerelken
+  oluşturulup sonra Microsoft hesabına bağlanırsa da aynısı olur (eski yerel parola tek kez reddedilir).
+  Olay günlüğüne e-posta değil `BİLGİSAYAR\kullanıcı` yazılır. Tespit: SID bu bilgisayarın yerel hesabı,
+  `NetUserGetInfo` (level 24) `usri24_internet_identity` ve LogonUI'nin verdiği kullanıcı Microsoft kimlik sağlayıcısında,
+  adı `MicrosoftAccount\` ile başlıyor.
+- Windows, Microsoft hesabı bağlanırken "Microsoft hesapları için Windows Hello oturum açması iste" ayarını açabilir;
+  o zaman parola seçeneği kilit ekranından kalkar (StickIn tile'ı kalır). PIN kurulmamışsa giriş için web oturum açma
+  kalır; Ayarlar → Hesaplar → Oturum açma seçenekleri'nden kapatılabilir.
 - USB belleğin **donanım seri numarası** olmalı. Seri numarası olmayan ucuz bellekleri tool reddeder.
   Donanım seri no (USB descriptor) formatla değişmez; volume seri no kullanılmıyor.
 - Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
@@ -176,7 +183,7 @@ VM'de doğrulandı; Microsoft hesabı dışındakiler Windows 10 22H2 (19045) VM
    - [x] Tool ile yeniden kayıt: blok kalkıyor, giriş çalışıyor.
    - [x] Standart kullanıcıyla `L$StickIn_*` okunamıyor (`LsaOpenPolicy` → hata 5). Yönetici okuyabiliyor (beklenen).
    - [x] İkinci yerel kullanıcı ekle: tile sadece kayıtlı kullanıcıda çıkıyor.
-   - [x] Anahtarı olan yerel hesabı Microsoft hesabına bağla: tile "sadece yerel hesaplar" diyor, otomatik giriş yok,
+   - [x] (Eski sürüm, Microsoft hesabı desteğinden önce) Anahtarı olan yerel hesabı Microsoft hesabına bağla: tile "sadece yerel hesaplar" diyor, otomatik giriş yok,
          "Giriş"e basınca parola gönderilmiyor (yeni 4625 yok), PIN ile giriş çalışıyor, tool anahtar oluşturmayı reddediyor.
    - [x] Yerel hesap + Windows Hello PIN: PIN'le girilmiş olsa da kilitte bizim tile varsayılan, perde kalkınca
          otomatik giriş; PIN seçiliyken USB takılınca giriş; USB yokken "Oturum açma seçenekleri"nde PIN ve parola duruyor.
@@ -195,4 +202,7 @@ Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, C
   (DLL, CLSID, LSA kaydı silindi, kilit ekranında tile yok): hepsi Windows 11'deki gibi çalıştı.
 - İz kaydı Win11 ile aynı çağrı sırasını gösteriyor: perde kalkarken `SetSelected userLifted=1` →
   `CredentialsChanged` → `GetCredentialCount autologon=1`. Takma olayından girişe ~15 ms.
-- Test edilmedi: Microsoft hesabına bağlı yerel hesap (gerçek hesap gerekiyor).
+- Microsoft hesabına bağlı yerel hesap (parolalı gerçek hesap): tool hesabı tanıyıp uyarıyor, parolayı
+  `MicrosoftAccount\e-posta` ile doğruluyor; Win+L, kilit ekranındayken takma, soğuk açılış ve ağ bağlantısı
+  yokken USB ile giriş çalışıyor (`serialize msa`, olay 100, yeni 4625 yok). Test edilmedi: Microsoft parolası
+  internetten değişince blok (kod yolu yerel hesapla aynı; `STATUS_WRONG_PASSWORD` de bloklar) ve Windows 11.
