@@ -7,6 +7,7 @@
 #pragma once
 
 #include <windows.h>
+#include <lmcons.h>
 #include <strsafe.h>
 #include <shlguid.h>
 #include <propkey.h>
@@ -114,6 +115,9 @@ private:
     virtual ~CStickInCredential();
     void _SetStatus(_In_ PCWSTR pszStatus);
     void _LogKeyState(HRESULT hrKey);
+    void _SetLogName();
+    HRESULT _PackIdentityProviderCredentials(_In_ PCWSTR pwzPlainPassword,
+                                             _Inout_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs);
     HRESULT _CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId, _Outptr_opt_result_maybenull_ PWSTR* ppszPassword);
 
     long                                    _cRef;
@@ -138,7 +142,8 @@ private:
     // In-memory copy of the wrong-password block, in case the registry
     // write in usbkey::BlockRecord fails.
     bool                                    _fMemBlocked;
-    bool                                    _fSupportedAccount; // plain local account, see usbkey::GetAccountKind
+    bool                                    _fSupportedAccount; // local or Microsoft account, see usbkey::GetAccountKind
+    bool                                    _fMicrosoftAccount; // logs on as MicrosoftAccount\<e-mail>
     BYTE                                    _rgbMemBlockedId[usbkey::kRecordIdBytes];
 
     IAutoLogonSink*                         _pAutoLogonSink;
@@ -148,4 +153,6 @@ private:
 
     // Last key state written to the event log (see _LogKeyState).
     HRESULT                                 _hrLoggedKey;
+    // COMPUTER\user for event log entries (never a Microsoft account e-mail).
+    WCHAR                                   _szLogName[DNLEN + UNLEN + 2];
 };

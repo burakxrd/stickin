@@ -290,41 +290,21 @@ namespace
         return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y' || sz[0] == L'e' || sz[0] == L'E');
     }
 
-    // Only plain local accounts are supported; explains why anything else is refused.
-    bool IsSupportedAccount(PCWSTR pszUser, PCWSTR pszSid)
+    // Local accounts and local accounts linked to a Microsoft account are
+    // supported; explains why anything else is refused.
+    bool IsSupportedAccount(PCWSTR pszUser, PCWSTR pszSid, _Out_ usbkey::AccountKind* pKind)
     {
-        switch (usbkey::GetAccountKind(pszSid))
+        *pKind = usbkey::GetAccountKind(pszSid);
+        switch (*pKind)
         {
         case usbkey::AccountKind::Local:
-            return true;
         case usbkey::AccountKind::MicrosoftAccount:
-            // Converting is the user's decision and has no supported API:
-            // only open the Windows page that does it.
-            wprintf(Tx(L"\n'%s' signs in with a Microsoft account. USB key login works only with\n"
-                       L"local accounts, because it needs a Windows password (many Microsoft accounts\n"
-                       L"have none).\n\n"
-                       L"To use it, switch this user to a local account in Settings:\n"
-                       L"  Accounts > Your info > \"Sign in with a local account instead\".\n"
-                       L"Windows asks for a new local password. Files and apps stay; OneDrive and\n"
-                       L"settings sync stop until you sign in to them again. Then run this tool again.\n\n",
-                       L"\n'%s' Microsoft hesabıyla oturum açıyor. USB anahtarla giriş sadece yerel\n"
-                       L"hesaplarla çalışır, çünkü bir Windows parolası gerekir (çoğu Microsoft hesabının\n"
-                       L"parolası yoktur).\n\n"
-                       L"Kullanmak için bu kullanıcıyı Ayarlar'dan yerel hesaba çevirin:\n"
-                       L"  Hesaplar > Bilgileriniz > \"Bunun yerine yerel bir hesapla oturum açın\".\n"
-                       L"Windows yeni bir yerel parola ister. Dosyalar ve uygulamalar kalır; OneDrive ve\n"
-                       L"ayar eşitleme, yeniden oturum açana kadar durur. Sonra bu aracı tekrar çalıştırın.\n\n"),
-                    pszUser);
-            if (AskYesNo(Tx(L"Open that Settings page now?", L"Ayarlar sayfası şimdi açılsın mı?")))
-            {
-                ShellExecuteW(nullptr, L"open", L"ms-settings:yourinfo", nullptr, nullptr, SW_SHOWNORMAL);
-            }
-            return false;
+            return true;
         case usbkey::AccountKind::Organization:
             wprintf(Tx(L"ERROR: '%s' is a domain or work/school (Entra ID) account.\n"
-                       L"USB key login only supports local accounts of this PC.\n",
+                       L"USB key login only supports local and Microsoft accounts of this PC.\n",
                        L"HATA: '%s' bir etki alanı veya iş/okul (Entra ID) hesabı.\n"
-                       L"USB anahtarla giriş sadece bu bilgisayarın yerel hesaplarını destekler.\n"), pszUser);
+                       L"USB anahtarla giriş sadece bu bilgisayarın yerel ve Microsoft hesaplarını destekler.\n"), pszUser);
             return false;
         case usbkey::AccountKind::NotUser:
             wprintf(Tx(L"ERROR: '%s' is not a user account.\n", L"HATA: '%s' bir kullanıcı hesabı değil.\n"), pszUser);
@@ -334,6 +314,20 @@ namespace
                        L"HATA: '%s' hesabının bu bilgisayarın yerel hesabı olduğu doğrulanamadı.\n"), pszUser);
             return false;
         }
+    }
+
+    // The e-mail address of the Microsoft account a local account is linked to.
+    bool GetMicrosoftAccountName(PCWSTR pszUser, _Out_writes_(cchName) PWSTR pszName, size_t cchName)
+    {
+        USER_INFO_24* pInfo = nullptr;
+        if (NetUserGetInfo(nullptr, pszUser, 24, reinterpret_cast<LPBYTE*>(&pInfo)) != NERR_Success || pInfo == nullptr)
+        {
+            return false;
+        }
+        bool fOk = pInfo->usri24_internet_identity && pInfo->usri24_internet_principal_name &&
+                   SUCCEEDED(StringCchCopyW(pszName, cchName, pInfo->usri24_internet_principal_name));
+        NetApiBufferFree(pInfo);
+        return fOk;
     }
 
     // Checks the password with Windows before it is stored, so a typo never
@@ -428,9 +422,44 @@ namespace
         {
             return 1;
         }
-        if (!IsSupportedAccount(szUser, szSid))
+        usbkey::AccountKind kind;
+        if (!IsSupportedAccount(szUser, szSid, &kind))
         {
             return 1;
+        }
+
+        // A Microsoft account signs in as MicrosoftAccount\<e-mail> with the
+        // Microsoft account password (a PIN is not a password).
+        WCHAR szLogonUser[256];
+        WCHAR szLogonDomain[256];
+        StringCchCopyW(szLogonUser, ARRAYSIZE(szLogonUser), szUser);
+        StringCchCopyW(szLogonDomain, ARRAYSIZE(szLogonDomain), szDomain);
+        if (kind == usbkey::AccountKind::MicrosoftAccount)
+        {
+            if (!GetMicrosoftAccountName(szUser, szLogonUser, ARRAYSIZE(szLogonUser)))
+            {
+                wprintf(Tx(L"ERROR: Could not read the Microsoft account linked to '%s'.\n",
+                           L"HATA: '%s' hesabına bağlı Microsoft hesabı okunamadı.\n"), szUser);
+                return 1;
+            }
+            StringCchCopyW(szLogonDomain, ARRAYSIZE(szLogonDomain), L"MicrosoftAccount");
+            wprintf(Tx(L"\n'%s' is linked to the Microsoft account %s.\n"
+                       L"The key will hold the password of that online account, encrypted on this PC so that only\n"
+                       L"this USB stick can unlock it. Someone who gets both this PC (with administrator rights)\n"
+                       L"and the stick could recover it, and it works on the web too, not only on this PC.\n"
+                       L"Enter the Microsoft account password, not the Windows Hello PIN. Accounts without a\n"
+                       L"password (passwordless) cannot use the USB key. After a password change, create the key again.\n\n",
+                       L"\n'%s', %s Microsoft hesabına bağlı.\n"
+                       L"Anahtar bu çevrimiçi hesabın parolasını tutacak; parola bu bilgisayarda, sadece bu USB bellekle\n"
+                       L"açılacak şekilde şifrelenir. Hem bu bilgisayarı (yönetici yetkisiyle) hem belleği ele geçiren biri\n"
+                       L"parolayı çıkarabilir ve bu parola sadece bu bilgisayarda değil, internette de geçerlidir.\n"
+                       L"Windows Hello PIN'ini değil, Microsoft hesabının parolasını girin. Parolasız hesaplar USB\n"
+                       L"anahtarı kullanamaz. Parola değişirse anahtarı yeniden oluşturun.\n\n"),
+                    szUser, szLogonUser);
+            if (!AskYesNo(Tx(L"Continue?", L"Devam edilsin mi?")))
+            {
+                return 1;
+            }
         }
 
         // Do not silently take over a stick that holds another user's key.
@@ -463,7 +492,7 @@ namespace
         SecureZeroMemory(&existing, sizeof(existing));
 
         WCHAR szPassword[kPasswordBufferChars];
-        if (!GetVerifiedPassword(szUser, szDomain, szPassword, ARRAYSIZE(szPassword)))
+        if (!GetVerifiedPassword(szLogonUser, szLogonDomain, szPassword, ARRAYSIZE(szPassword)))
         {
             wprintf(Tx(L"Nothing was changed.\n", L"Hiçbir şey değiştirilmedi.\n"));
             return 1;

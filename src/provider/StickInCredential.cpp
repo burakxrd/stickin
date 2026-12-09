@@ -11,6 +11,7 @@
 #define WIN32_NO_STATUS
 #endif
 #include <unknwn.h>
+#include <sddl.h>
 #include "StickInCredential.h"
 #include "../shared/EventLog.h"
 #include "../shared/Lang.h"
@@ -59,10 +60,10 @@ namespace
             return Tx(L"The last sign-in attempt failed. Press \"Sign in\" to try again, or unplug and replug the USB key.",
                       L"Son giriş denemesi başarısız oldu. Tekrar denemek için \"Giriş\"e basın veya USB'yi çıkarıp takın.");
         case usbkey::E_USBKEY_UNSUPPORTED_ACCOUNT:
-            return Tx(L"This is a Microsoft, work or school account. The USB key works only with local accounts; "
-                      L"use your PIN or password under \"Sign-in options\".",
-                      L"Bu hesap Microsoft, iş veya okul hesabı. USB anahtar sadece yerel hesaplarla çalışır; "
-                      L"\"Oturum açma seçenekleri\"nden PIN veya parolayla girin.");
+            return Tx(L"This is a domain, work or school account. The USB key works only with local and Microsoft "
+                      L"accounts; use your PIN or password under \"Sign-in options\".",
+                      L"Bu hesap etki alanı, iş veya okul hesabı. USB anahtar sadece yerel ve Microsoft hesaplarıyla "
+                      L"çalışır; \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.");
         case usbkey::E_USBKEY_BLOCKED:
             return Tx(L"Windows rejected the password on this key (it may have changed). The key is turned off so "
                       L"the account is not locked. Create it again with StickInKey.",
@@ -85,6 +86,7 @@ CStickInCredential::CStickInCredential():
     _fSuppressAutoLogon(false),
     _fMemBlocked(false),
     _fSupportedAccount(false),
+    _fMicrosoftAccount(false),
     _pAutoLogonSink(nullptr),
     _dwInputAtAdvise(0),
     _hrLoggedKey(S_OK)
@@ -96,6 +98,7 @@ CStickInCredential::CStickInCredential():
     ZeroMemory(_rgFieldStrings, sizeof(_rgFieldStrings));
     ZeroMemory(_rgbSubmittedRecordId, sizeof(_rgbSubmittedRecordId));
     ZeroMemory(_rgbMemBlockedId, sizeof(_rgbMemBlockedId));
+    _szLogName[0] = L'\0';
 }
 
 CStickInCredential::~CStickInCredential()
@@ -160,11 +163,20 @@ HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     }
     if (SUCCEEDED(hr))
     {
-        // The user may have linked the account to a Microsoft account after
-        // the key was made. Never submit the stored password then.
-        _fSupportedAccount = _fIsLocalUser &&
-                             usbkey::GetAccountKind(_pszUserSid) == usbkey::AccountKind::Local;
-        Trace(L"C account supported=%d local=%d", _fSupportedAccount ? 1 : 0, _fIsLocalUser ? 1 : 0);
+        // Local accounts, and local accounts linked to a Microsoft account.
+        // Domain and work/school accounts are refused. LogonUI lists a
+        // Microsoft account under the Microsoft identity provider, a plain
+        // local account under the local one; anything else is refused too.
+        usbkey::AccountKind kind = usbkey::GetAccountKind(_pszUserSid);
+        _fMicrosoftAccount = !_fIsLocalUser && kind == usbkey::AccountKind::MicrosoftAccount &&
+                             _wcsnicmp(_pszQualifiedUserName, L"MicrosoftAccount\\", 17) == 0;
+        _fSupportedAccount = (_fIsLocalUser && kind == usbkey::AccountKind::Local) || _fMicrosoftAccount;
+        Trace(L"C account supported=%d msa=%d localProvider=%d", _fSupportedAccount ? 1 : 0,
+              _fMicrosoftAccount ? 1 : 0, _fIsLocalUser ? 1 : 0);
+
+        // Name for the event log: COMPUTER\user, never a Microsoft account's
+        // e-mail address.
+        _SetLogName();
     }
     return hr;
 }
@@ -252,6 +264,26 @@ HRESULT CStickInCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBy
     return hr;
 }
 
+// COMPUTER\user of this tile's SID, or the SID itself.
+void CStickInCredential::_SetLogName()
+{
+    StringCchCopyW(_szLogName, ARRAYSIZE(_szLogName), _pszUserSid);
+    PSID pSid = nullptr;
+    if (ConvertStringSidToSidW(_pszUserSid, &pSid))
+    {
+        WCHAR szName[UNLEN + 1];
+        WCHAR szDomain[DNLEN + 1];
+        DWORD cchName = ARRAYSIZE(szName);
+        DWORD cchDomain = ARRAYSIZE(szDomain);
+        SID_NAME_USE use;
+        if (LookupAccountSidW(nullptr, pSid, szName, &cchName, szDomain, &cchDomain, &use))
+        {
+            StringCchPrintfW(_szLogName, ARRAYSIZE(_szLogName), L"%s\\%s", szDomain, szName);
+        }
+        LocalFree(pSid);
+    }
+}
+
 // Logs a key that was refused, once per change of state: a copy left
 // plugged in is logged once, not on every status refresh.
 void CStickInCredential::_LogKeyState(HRESULT hrKey)
@@ -263,11 +295,11 @@ void CStickInCredential::_LogKeyState(HRESULT hrKey)
     _hrLoggedKey = hrKey;
     if (hrKey == usbkey::E_USBKEY_MISMATCH)
     {
-        eventlog::Report(MSG_KEY_MISMATCH, _pszUserSid, _pszQualifiedUserName);
+        eventlog::Report(MSG_KEY_MISMATCH, _pszUserSid, _szLogName);
     }
     else if (hrKey == usbkey::E_USBKEY_BAD_FILE)
     {
-        eventlog::Report(MSG_KEY_DAMAGED, _pszUserSid, _pszQualifiedUserName);
+        eventlog::Report(MSG_KEY_DAMAGED, _pszUserSid, _szLogName);
     }
 }
 
@@ -436,11 +468,12 @@ HRESULT CStickInCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIA
     }
 
     HRESULT hr;
-    // Only plain local accounts get here (_CheckKey refuses the rest).
+    // Only local and Microsoft accounts get here (_CheckKey refuses the rest).
     PWSTR pwzProtectedPassword = nullptr;
     hr = ProtectIfNecessaryAndCopyPassword(pwzPassword, _cpus, &pwzProtectedPassword);
-    if (SUCCEEDED(hr))
+    if (SUCCEEDED(hr) && !_fMicrosoftAccount)
     {
+        // Local account: KERB_INTERACTIVE_UNLOCK_LOGON for COMPUTER\user.
         PWSTR pszDomain;
         PWSTR pszUsername;
         hr = SplitDomainAndUsername(_pszQualifiedUserName, &pszDomain, &pszUsername);
@@ -455,8 +488,16 @@ HRESULT CStickInCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIA
             CoTaskMemFree(pszDomain);
             CoTaskMemFree(pszUsername);
         }
-        usbkey::FreePassword(pwzProtectedPassword);
     }
+    else if (SUCCEEDED(hr))
+    {
+        // Microsoft account: identity provider credentials for
+        // MicrosoftAccount\<e-mail>, as in Microsoft's credential provider sample.
+        // CRED_PACK_PROTECTED_CREDENTIALS protects the password itself.
+        hr = _PackIdentityProviderCredentials(pwzPassword, pcpcs);
+    }
+    usbkey::FreePassword(pwzProtectedPassword);
+    Trace(L"C serialize %s hr=0x%08lX", _fMicrosoftAccount ? L"msa" : L"local", static_cast<unsigned long>(hr));
 
     if (SUCCEEDED(hr))
     {
@@ -490,6 +531,36 @@ HRESULT CStickInCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIA
     return hr;
 }
 
+// Packs MicrosoftAccount\<e-mail> and the password with
+// CredPackAuthenticationBuffer into pcpcs->rgbSerialization.
+HRESULT CStickInCredential::_PackIdentityProviderCredentials(_In_ PCWSTR pwzPlainPassword,
+                                                            _Inout_ CREDENTIAL_PROVIDER_CREDENTIAL_SERIALIZATION* pcpcs)
+{
+    const DWORD dwFlags = CRED_PACK_PROTECTED_CREDENTIALS | CRED_PACK_ID_PROVIDER_CREDENTIALS;
+    PWSTR pwzPassword = const_cast<PWSTR>(pwzPlainPassword);
+    DWORD cb = 0;
+    if (CredPackAuthenticationBufferW(dwFlags, _pszQualifiedUserName, pwzPassword, nullptr, &cb) ||
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
+        return E_UNEXPECTED;
+    }
+    BYTE* pb = static_cast<BYTE*>(CoTaskMemAlloc(cb));
+    if (pb == nullptr)
+    {
+        return E_OUTOFMEMORY;
+    }
+    if (!CredPackAuthenticationBufferW(dwFlags, _pszQualifiedUserName, pwzPassword, pb, &cb))
+    {
+        HRESULT hr = HRESULT_FROM_WIN32(GetLastError());
+        SecureZeroMemory(pb, cb);
+        CoTaskMemFree(pb);
+        return FAILED(hr) ? hr : E_FAIL;
+    }
+    pcpcs->rgbSerialization = pb;
+    pcpcs->cbSerialization = cb;
+    return S_OK;
+}
+
 struct REPORT_RESULT_STATUS_INFO
 {
     NTSTATUS ntsStatus;
@@ -517,21 +588,24 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
     bool fSubmitted = _fRecordSubmitted;
     _fRecordSubmitted = false;
 
-    if (fSubmitted && _pszQualifiedUserName)
+    // A Microsoft account may report a wrong password as STATUS_WRONG_PASSWORD.
+    bool fWrongPassword = ntsStatus == STATUS_LOGON_FAILURE || ntsStatus == STATUS_WRONG_PASSWORD;
+
+    if (fSubmitted)
     {
         if (ntsStatus == STATUS_SUCCESS)
         {
-            eventlog::Report(MSG_KEY_LOGON, _pszUserSid, _pszQualifiedUserName);
+            eventlog::Report(MSG_KEY_LOGON, _pszUserSid, _szLogName);
         }
-        else if (ntsStatus == STATUS_LOGON_FAILURE)
+        else if (fWrongPassword)
         {
-            eventlog::Report(MSG_KEY_BLOCKED, _pszUserSid, _pszQualifiedUserName);
+            eventlog::Report(MSG_KEY_BLOCKED, _pszUserSid, _szLogName);
         }
         else
         {
             WCHAR szStatus[16];
             StringCchPrintfW(szStatus, ARRAYSIZE(szStatus), L"0x%08lX", static_cast<unsigned long>(ntsStatus));
-            eventlog::Report(MSG_KEY_LOGON_FAILED, _pszUserSid, _pszQualifiedUserName, szStatus);
+            eventlog::Report(MSG_KEY_LOGON_FAILED, _pszUserSid, _szLogName, szStatus);
         }
     }
 
@@ -545,7 +619,7 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
     // again. Without this, autologon would retry the stale password and the
     // lockout policy would lock the account. The in-memory block covers a
     // failed registry write.
-    if (fSubmitted && ntsStatus == STATUS_LOGON_FAILURE && _pszUserSid)
+    if (fSubmitted && fWrongPassword && _pszUserSid)
     {
         _fMemBlocked = true;
         CopyMemory(_rgbMemBlockedId, _rgbSubmittedRecordId, sizeof(_rgbMemBlockedId));
