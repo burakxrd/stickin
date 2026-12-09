@@ -40,7 +40,7 @@
       sonra çağrı yok). Çözüm: giriş düğmesi odaklı, Enter/Space ile giriş yapılır (VM'de doğrulandı).
 - [x] Dil: Türkçe/İngilizce, `HKLM\SOFTWARE\StickIn\Language` veya Windows dili; `StickInKey.exe` [3] /
       `--language auto|en|tr`. Kilit ekranı, tool ve kurulum VM'de iki dilde doğrulandı.
-- [ ] Win32 yapılandırmalarını kaldır veya CI'a ekle (şu an sadece x64 derleniyor).
+- [x] Win32 yapılandırmaları kaldırıldı: sadece x64 (Win11 32 bit yok, 64 bit Windows 64 bit provider ister).
 - [x] Release: `v*` etiketiyle taslak release (zip + SHA256SUMS), dosyalarda sürüm bilgisi; public olunca attestation.
 - [x] LICENSE (MIT) ve Microsoft örneği için THIRD-PARTY-NOTICES.txt.
 - [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).
