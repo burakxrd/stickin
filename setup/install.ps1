@@ -18,6 +18,11 @@ $StateKey    = 'HKLM:\SOFTWARE\StickIn'
 $SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
+$LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
+# Who may use the StickIn event log: SYSTEM and Administrators read, write and
+# clear (0x7); Event Log Readers read (0x1). Nobody else can read it or write
+# fake events into it.
+$LogSddl     = 'O:BAG:SYD:(A;;0x7;;;SY)(A;;0x7;;;BA)(A;;0x1;;;S-1-5-32-573)'
 
 # Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
 # StickInKey.exe changes it (menu [3] or --language auto|en|tr).
@@ -146,6 +151,18 @@ function Install-Provider {
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name '(default)' -Value $target
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name 'ThreadingModel' -Value 'Apartment'
     Write-Ok (T 'Registered the sign-in option.' 'Oturum açma seçeneği kaydedildi.')
+
+    # Own classic event log "StickIn" (Applications and Services Logs), with
+    # the source "StickIn" whose messages are in the DLL.
+    New-Item -Path "$LogKey\StickIn" -Force | Out-Null
+    Set-ItemProperty -LiteralPath $LogKey -Name CustomSD -Value $LogSddl
+    if ($null -eq (Get-ItemProperty -LiteralPath $LogKey -Name MaxSize -ErrorAction SilentlyContinue)) {
+        Set-ItemProperty -LiteralPath $LogKey -Name MaxSize -Value 1048576 -Type DWord   # 1 MB, oldest events overwritten
+        Set-ItemProperty -LiteralPath $LogKey -Name Retention -Value 0 -Type DWord
+    }
+    Set-ItemProperty -LiteralPath "$LogKey\StickIn" -Name EventMessageFile -Value "%SystemRoot%\System32\$DllName" -Type ExpandString
+    Set-ItemProperty -LiteralPath "$LogKey\StickIn" -Name TypesSupported -Value 7 -Type DWord
+    Write-Ok (T 'Registered the event log (Event Viewer: Applications and Services Logs > StickIn).' 'Olay günlüğü kaydedildi (Olay Görüntüleyicisi: Uygulama ve Hizmet Günlükleri > StickIn).')
 }
 
 try {

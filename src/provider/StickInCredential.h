@@ -113,6 +113,7 @@ public:
 private:
     virtual ~CStickInCredential();
     void _SetStatus(_In_ PCWSTR pszStatus);
+    void _LogKeyState(HRESULT hrKey);
     HRESULT _CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBytes) BYTE* pRecordId, _Outptr_opt_result_maybenull_ PWSTR* ppszPassword);
 
     long                                    _cRef;
@@ -144,4 +145,7 @@ private:
     // Session input time when LogonUI attached to the tile. Input after this
     // (a key, click or swipe) is what lifts the lock screen curtain.
     DWORD                                   _dwInputAtAdvise;
+
+    // Last key state written to the event log (see _LogKeyState).
+    HRESULT                                 _hrLoggedKey;
 };

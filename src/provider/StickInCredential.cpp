@@ -12,6 +12,7 @@
 #endif
 #include <unknwn.h>
 #include "StickInCredential.h"
+#include "../shared/EventLog.h"
 #include "../shared/Lang.h"
 #include "guid.h"
 #include "Trace.h"
@@ -85,7 +86,8 @@ CStickInCredential::CStickInCredential():
     _fMemBlocked(false),
     _fSupportedAccount(false),
     _pAutoLogonSink(nullptr),
-    _dwInputAtAdvise(0)
+    _dwInputAtAdvise(0),
+    _hrLoggedKey(S_OK)
 {
     DllAddRef();
 
@@ -250,9 +252,29 @@ HRESULT CStickInCredential::_CheckKey(_Out_writes_bytes_opt_(usbkey::kRecordIdBy
     return hr;
 }
 
+// Logs a key that was refused, once per change of state: a copy left
+// plugged in is logged once, not on every status refresh.
+void CStickInCredential::_LogKeyState(HRESULT hrKey)
+{
+    if (hrKey == _hrLoggedKey)
+    {
+        return;
+    }
+    _hrLoggedKey = hrKey;
+    if (hrKey == usbkey::E_USBKEY_MISMATCH)
+    {
+        eventlog::Report(MSG_KEY_MISMATCH, _pszUserSid, _pszQualifiedUserName);
+    }
+    else if (hrKey == usbkey::E_USBKEY_BAD_FILE)
+    {
+        eventlog::Report(MSG_KEY_DAMAGED, _pszUserSid, _pszQualifiedUserName);
+    }
+}
+
 HRESULT CStickInCredential::RefreshStatus()
 {
     HRESULT hrKey = _CheckKey(nullptr, nullptr);
+    _LogKeyState(hrKey);
     Trace(L"C RefreshStatus hr=0x%08lX suppress=%d", static_cast<unsigned long>(hrKey), _fSuppressAutoLogon ? 1 : 0);
     _SetStatus(StatusMessage((SUCCEEDED(hrKey) && _fSuppressAutoLogon) ? S_FALSE : hrKey));
     return hrKey;
@@ -403,6 +425,7 @@ HRESULT CStickInCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIA
     BYTE recordId[usbkey::kRecordIdBytes] = {};
     HRESULT hrKey = _CheckKey(recordId, &pwzPassword);
     Trace(L"C GetSerialization key hr=0x%08lX", static_cast<unsigned long>(hrKey));
+    _LogKeyState(hrKey);
     _SetStatus(StatusMessage(hrKey));
     if (FAILED(hrKey))
     {
@@ -493,6 +516,24 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
 
     bool fSubmitted = _fRecordSubmitted;
     _fRecordSubmitted = false;
+
+    if (fSubmitted && _pszQualifiedUserName)
+    {
+        if (ntsStatus == STATUS_SUCCESS)
+        {
+            eventlog::Report(MSG_KEY_LOGON, _pszUserSid, _pszQualifiedUserName);
+        }
+        else if (ntsStatus == STATUS_LOGON_FAILURE)
+        {
+            eventlog::Report(MSG_KEY_BLOCKED, _pszUserSid, _pszQualifiedUserName);
+        }
+        else
+        {
+            WCHAR szStatus[16];
+            StringCchPrintfW(szStatus, ARRAYSIZE(szStatus), L"0x%08lX", static_cast<unsigned long>(ntsStatus));
+            eventlog::Report(MSG_KEY_LOGON_FAILED, _pszUserSid, _pszQualifiedUserName, szStatus);
+        }
+    }
 
     if (fSubmitted && ntsStatus != STATUS_SUCCESS)
     {

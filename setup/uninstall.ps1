@@ -15,6 +15,7 @@ $Clsids      = @('{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}', '{5fd3d285-0dd9-4362-
 $StateKey    = 'HKLM:\SOFTWARE\StickIn'
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
+$LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
 
 # Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
 # StickInKey.exe changes it (menu [3] or --language auto|en|tr).
@@ -54,6 +55,11 @@ try {
     }
     if (Test-Path -LiteralPath "$StateKey\Blocked") { Remove-Item -LiteralPath "$StateKey\Blocked" -Recurse -Force }
     Remove-ItemProperty -LiteralPath $StateKey -Name Trace -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $LogKey) {
+        # The log goes with the DLL that holds its messages.
+        cmd.exe /c 'wevtutil.exe cl StickIn >nul 2>&1'
+        Remove-Item -LiteralPath $LogKey -Recurse -Force
+    }
     Write-Ok (T 'The sign-in option is removed.' 'Oturum açma seçeneği kaldırıldı.')
 
     Write-Step (T 'Files' 'Dosyalar')

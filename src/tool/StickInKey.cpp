@@ -18,6 +18,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../shared/EventLog.h"
 #include "../shared/Lang.h"
 #include "../shared/UsbKey.h"
 #include "../shared/Version.h"
@@ -27,6 +28,35 @@ namespace
     using lang::Tx;
 
     constexpr int kMaxPasswordTries = 3;
+
+    // Event log entry for a key created or removed for pszTarget (DOMAIN\name),
+    // naming the administrator who ran the tool.
+    void LogKeyChange(DWORD dwEventId, _In_ PCWSTR pszTarget)
+    {
+        WCHAR szActor[512];
+        eventlog::CurrentUserName(szActor, ARRAYSIZE(szActor));
+        eventlog::Report(dwEventId, nullptr, pszTarget, szActor);
+    }
+
+    // DOMAIN\name of a SID, or the SID itself if it cannot be resolved.
+    void NameOfSid(_In_ PCWSTR pszSid, _Out_writes_(cch) PWSTR psz, DWORD cch)
+    {
+        StringCchCopyW(psz, cch, pszSid);
+        PSID pSid = nullptr;
+        if (ConvertStringSidToSidW(pszSid, &pSid))
+        {
+            WCHAR szName[256];
+            WCHAR szDomain[256];
+            DWORD cchName = ARRAYSIZE(szName);
+            DWORD cchDomain = ARRAYSIZE(szDomain);
+            SID_NAME_USE use;
+            if (LookupAccountSidW(nullptr, pSid, szName, &cchName, szDomain, &cchDomain, &use))
+            {
+                StringCchPrintfW(psz, cch, L"%s\\%s", szDomain, szName);
+            }
+            LocalFree(pSid);
+        }
+    }
 
     // Unicode console output, so Turkish text shows correctly. UTF-8 when
     // the output goes to a pipe or a file.
@@ -422,7 +452,12 @@ namespace
             if (usbkey::IsEnrolled(szOtherSid) && AskYesNo(Tx(L"Also remove that user's USB login record on this PC?",
                                                         L"O kullanıcının bu bilgisayardaki USB giriş kaydı da silinsin mi?")))
             {
-                usbkey::DeleteRecord(szOtherSid);
+                if (SUCCEEDED(usbkey::DeleteRecord(szOtherSid)))
+                {
+                    WCHAR szOther[512];
+                    NameOfSid(szOtherSid, szOther, ARRAYSIZE(szOther));
+                    LogKeyChange(MSG_KEY_REMOVED, szOther);
+                }
             }
         }
         SecureZeroMemory(&existing, sizeof(existing));
@@ -479,6 +514,10 @@ namespace
         {
             return 1;
         }
+
+        WCHAR szTarget[512];
+        StringCchPrintfW(szTarget, ARRAYSIZE(szTarget), L"%s\\%s", szDomain, szUser);
+        LogKeyChange(MSG_KEY_CREATED, szTarget);
 
         // Read back through the same path the credential provider uses.
         hr = usbkey::CheckKey(szSid);
@@ -547,6 +586,7 @@ namespace
                         if (SUCCEEDED(hr))
                         {
                             cRemoved++;
+                            LogKeyChange(MSG_KEY_REMOVED, szQualified);
                             wprintf(Tx(L"Removed the USB key login of '%s'.\n", L"'%s' için USB anahtarla giriş kaldırıldı.\n"),
                                     pUsers[i].usri0_name);
                         }
@@ -596,6 +636,9 @@ namespace
             wprintf(Tx(L"ERROR: Could not remove the record (0x%08lX).\n", L"HATA: Kayıt silinemedi (0x%08lX).\n"), static_cast<unsigned long>(hr));
             return 1;
         }
+        WCHAR szTarget[512];
+        StringCchPrintfW(szTarget, ARRAYSIZE(szTarget), L"%s\\%s", szDomain, szUser);
+        LogKeyChange(MSG_KEY_REMOVED, szTarget);
         wprintf(Tx(L"Removed. The USB key no longer works for '%s'.\n", L"Kaldırıldı. USB anahtar artık '%s' için çalışmaz.\n"), szUser);
         return 0;
     }

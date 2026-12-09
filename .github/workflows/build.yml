@@ -37,6 +37,41 @@ jobs:
       - name: Build
         run: msbuild StickIn.sln /m /p:Configuration=${{ matrix.configuration }} /p:Platform=x64
 
+      # The event message table in StickIn.dll must hold every message in both
+      # languages, with the Turkish text intact (mc.exe reads Messages.mc by its BOM).
+      - name: Check event messages
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System; using System.Runtime.InteropServices; using System.Text;
+          public static class Msg {
+            [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+            public static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
+            [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+            static extern int FormatMessageW(uint flags, IntPtr source, uint id, uint lang, StringBuilder buffer, int size, IntPtr args);
+            public static string Get(IntPtr module, uint severity, uint id, uint lang) {
+              uint full = (severity << 30) | id;
+              var sb = new StringBuilder(4096);
+              // FROM_HMODULE | IGNORE_INSERTS
+              if (FormatMessageW(0x800 | 0x200, module, full, lang, sb, sb.Capacity, IntPtr.Zero) == 0)
+                throw new Exception(string.Format("message 0x{0:X8} lang 0x{1:X}: error {2}", full, lang, Marshal.GetLastWin32Error()));
+              return sb.ToString().Trim();
+            }
+          }
+          '@
+          $dll = Join-Path $PWD 'x64\${{ matrix.configuration }}\StickIn.dll'
+          $m = [Msg]::LoadLibraryExW($dll, [IntPtr]::Zero, 0x22)   # AS_DATAFILE | AS_IMAGE_RESOURCE
+          if ($m -eq [IntPtr]::Zero) { throw "Cannot load $dll" }
+          # Severity, id: see Messages.mc.
+          $messages = @((1, 100), (3, 101), (2, 102), (2, 103), (2, 104), (2, 105), (1, 200), (1, 201))
+          foreach ($msg in $messages) {
+            foreach ($lang in 0x409, 0x41F) {
+              "{0} {1:X}: {2}" -f $msg[1], $lang, [Msg]::Get($m, $msg[0], $msg[1], $lang)
+            }
+          }
+          if ([Msg]::Get($m, 1, 100, 0x41F) -ne '%1 USB anahtarla oturum açtı.') { throw 'Turkish text is garbled' }
+          if ([Msg]::Get($m, 1, 100, 0x409) -ne '%1 signed in with the USB key.') { throw 'English text is wrong' }
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64

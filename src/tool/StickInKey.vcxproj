@@ -45,6 +45,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -61,6 +62,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -81,10 +83,12 @@
     <ClCompile Include="StickInKey.cpp" />
     <ClCompile Include="..\shared\UsbKey.cpp" />
     <ClCompile Include="..\shared\Lang.cpp" />
+    <ClCompile Include="..\shared\EventLog.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\UsbKey.h" />
     <ClInclude Include="..\shared\Lang.h" />
+    <ClInclude Include="..\shared\EventLog.h" />
     <ClInclude Include="..\shared\Version.h" />
   </ItemGroup>
   <ItemGroup>
@@ -92,6 +96,13 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\shared\Version.rc2" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="..\shared\Messages.mc">
+      <Message>Compiling event messages</Message>
+      <Command>mc.exe -U -h "$(IntDir)." -r "$(IntDir)." "%(FullPath)"</Command>
+      <Outputs>$(IntDir)Messages.h;$(IntDir)Messages.rc;$(IntDir)MSG00409.bin;$(IntDir)MSG0041F.bin</Outputs>
+    </CustomBuild>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
