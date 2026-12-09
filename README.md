@@ -57,6 +57,34 @@ Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
 İz kaydı: `HKLM\SOFTWARE\StickIn` altında `Trace` (DWORD) = 1 ise çağrı sırası
 `C:\ProgramData\StickIn\trace.log` dosyasına yazılır (parola yazılmaz).
 
+## Olay günlüğü
+
+Olay Görüntüleyicisi → **Uygulama ve Hizmet Günlükleri → StickIn**. Metin Olay Görüntüleyicisi'nin dilinde
+(Türkçe/İngilizce) görünür; "Kullanıcı" sütunu olayın kimi ilgilendirdiğini (araç olaylarında aracı çalıştıran yöneticiyi) gösterir.
+
+| Olay | Düzey | Ne zaman |
+|---|---|---|
+| 100 | Bilgi | Kullanıcı USB anahtarla oturum açtı / kilidi açtı |
+| 101 | Hata | Windows anahtardaki parolayı reddetti, anahtar devre dışı bırakıldı (hesap kilitlenmesin diye) |
+| 102 | Uyarı | Anahtarla giriş başka bir sebeple başarısız (NTSTATUS kodu ile; Windows kaydı Güvenlik günlüğünde 4625) |
+| 103 | Uyarı | Kayıtla eşleşmeyen anahtar takıldı (kopya veya eski anahtar); takma başına bir kez |
+| 104 | Uyarı | Bozuk veya değiştirilmiş anahtar dosyası takıldı |
+| 105 | Uyarı | Bir kilit ekranı oturumunda 20 uyarı/hata aşıldı, gerisi yazılmıyor |
+| 200 | Bilgi | `StickInKey.exe` ile anahtar oluşturuldu (kimin için, hangi yönetici) |
+| 201 | Bilgi | Bir kullanıcının USB anahtarla girişi kaldırıldı (kaldırma dahil) |
+
+Güvenlik:
+- Ayrı log, `CustomSD` ile: yazma/temizleme sadece SYSTEM ve Yöneticiler; okuma Yöneticiler ve "Event Log Readers".
+  Standart kullanıcı logu okuyamaz (kim ne zaman girdi görünmez) ve `StickIn` kaynağıyla sahte olay yazamaz
+  (`RegisterEventSource` → 5, VM'de doğrulandı). Application loguna yazılsaydı her kullanıcı sahte olay ekleyebilir
+  ve logu taşırabilirdi.
+- Olaylarda sadece Windows kullanıcı adı, SID ve NTSTATUS kodu var. Parola, token, kayıt kimliği, USB seri numarası
+  veya USB'den okunan hiçbir metin yazılmaz.
+- Bir LogonUI süreci en fazla 20 uyarı/hata yazar; eşleşmeyen anahtar takılı kaldıkça tekrar yazılmaz.
+- Mesajlar `StickIn.dll` içindeki mesaj tablosunda (`src/shared/Messages.mc`, mc.exe; dosya UTF-8 **BOM'lu** kalmalı).
+  CI iki dili de kontrol eder. Kurulum logu kaydeder (1 MB, eskiler silinir); kaldırma logu temizleyip kaydını siler
+  (boş `StickIn.evtx` yeniden başlatmaya kadar kalabilir).
+
 ## Dil
 
 Kilit ekranı, `StickInKey.exe` ve kurulum Türkçe veya İngilizce. Varsayılan Windows dilidir (Türkçe ise Türkçe, değilse
@@ -111,7 +139,7 @@ Eski (v1, DPAPI) `winlogin.key` dosyaları bu sürümle çalışmaz. Tool ile ye
 ## Kaldırma
 
 `Uninstall.cmd`: tüm kullanıcıların saklı kayıtlarını (`StickInKey.exe --remove-all`), provider kaydını,
-blok listesini ve DLL'i siler. Geri yükleme noktası notu kalır, yeniden kurulumda tekrar nokta oluşturulmaz.
+blok listesini, StickIn olay günlüğünü ve DLL'i siler. Geri yükleme noktası notu kalır, yeniden kurulumda tekrar nokta oluşturulmaz.
 USB'deki `winlogin.key` artık işe yaramaz, silinebilir.
 
 Elle: `StickInKey.exe` → `[2]`, sonra `Unregister.reg`, oturumu kapatıp açtıktan sonra DLL'i silin.

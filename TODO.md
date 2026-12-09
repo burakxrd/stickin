@@ -33,7 +33,8 @@
 - [x] Olay tabanlı USB algılama: `CM_Register_Notification` (volume arayüzü); olaydan sonra 10 sn boyunca 250 ms, boşta 5 sn yedek yoklama.
 - [x] Windows 10 22H2 (19045) VM testi: kurulum, tüm kilit/açılış senaryoları, PIN, dil, kaldırma geçti
       (Microsoft hesabı hariç; README'de "Windows 10 22H2 sonuçları").
-- [ ] Loglama: dosya iz kaydı var; ETW veya Event Log'a geçmek düşünülebilir.
+- [x] Loglama: kendi "StickIn" olay günlüğü (CustomSD: yazma SYSTEM/Yönetici, okuma Yönetici/Event Log Readers),
+      EN/TR mesaj tablosu, giriş/blok/kopya/bozuk dosya/anahtar oluşturma-kaldırma olayları. Win10 VM'de doğrulandı.
 - [x] İsim: StickIn (TR arayüzde Takgir). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
 - [x] Erken tuş: kurulumdan sonraki ilk kilitlemede LogonUI ~10 sn geç açılıyor; o sırada basılan tuş perdeyi
       kaldırıyor ama Win+L'den ayırt edilemediği için otomatik giriş olmuyor (trace: SetSelected userLifted=0,
