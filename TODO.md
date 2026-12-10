@@ -32,7 +32,7 @@
       hesapla doğrulandı (kilit, takma, soğuk açılış, çevrimdışı). Parolasız hesaplarda mümkün değil.
 - [x] Microsoft hesabı: parola internetten değişince blok (Win10). Windows önbellek yüzünden eski parolayı yeni
       parolayla ilk girişe kadar kabul ediyor; README'de.
-- [ ] Microsoft hesabı: Windows 11'de deneme.
+- [x] Microsoft hesabı: Windows 11'de deneme (giriş senaryoları + parola değişince blok; önbellek davranışı Win10 ile aynı).
 - [x] Dışarıda kalma senaryoları (Win10): kilitli / devre dışı hesap, süresi dolmuş / değiştirilmesi gereken parola,
       eksik veya bozuk DLL. Hepsinde parola/PIN yolu açık kaldı, anahtar gereksiz bloklanmadı.
 - [x] Olay tabanlı USB algılama: `CM_Register_Notification` (volume arayüzü); olaydan sonra 10 sn boyunca 250 ms, boşta 5 sn yedek yoklama.

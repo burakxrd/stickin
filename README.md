@@ -214,7 +214,11 @@ Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, C
   yokken USB ile giriş çalışıyor (`serialize msa`, olay 100, yeni 4625 yok). Parola internetten değiştirildikten
   sonra: eski parolalı anahtar hem kilit açmada hem sıfırdan girişte kabul edildi (4624 type=11, önbellek). Yeni
   parolayla bir kez girildikten (type=2) sonra anahtar tek denemede reddedildi (0xC000006D / 0xC000006A), olay 101,
-  bloklandı; yeniden takınca deneme yok. Test edilmedi: Windows 11.
+  bloklandı; yeniden takınca deneme yok.
+- Aynı Microsoft hesabı testi Windows 11 (26300) VM'de de (2026-12-10): tool hesabı tanıdı ve uyardı; kilit
+  ekranında takma, Win+L, ağ kapalıyken ve soğuk açılışta USB ile giriş çalıştı (hepsi 4624 type=11). Parola
+  internetten değişince eski anahtar yine önbellekle kabul edildi; yeni parolayla bir girişten sonra tek denemede
+  reddedildi (0xC000006D / 0xC000006A), olay 101, bloklandı, yeniden takınca deneme yok.
 - Dışarıda kalma senaryoları (2026-12-10, standart kullanıcı `ikinci`): "sonraki girişte değiştir" (0xC0000224),
   süresi dolmuş parola (0xC000006E/0xC0000071, VM saati ileri alınarak), kilitli hesap (0xC0000234, eşik 3),
   devre dışı hesap (0xC000006E/0xC0000072): her birinde tek deneme, olay 102, anahtar bloklanmadı,
