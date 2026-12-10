@@ -10,7 +10,9 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
   AES-256-GCM ile şifreli, anahtar `HMAC-SHA256(token, "StickIn v2" || USB donanım seri no || SID)`.
 - Sonuç:
   - USB tek başına parolayı vermez.
-  - Anahtar dosyası başka bir flash'a kopyalanırsa çalışmaz (seri no farklı).
+  - Anahtar dosyası başka bir flash'a kopyalanırsa çalışmaz (seri no farklı). Seri no gizli değildir ve
+    bazı ucuz bellek modellerinde aynıdır; kart okuyucuda kartın değil okuyucunun serisidir. Asıl sır
+    token'dır: belleği kaybetmek, parolayı kaybetmek gibi düşünülmeli (anahtarı tool ile kaldırın).
   - Makinedeki sıradan programlar kaydı okuyamaz.
 - **Hesap kilitlenmez:** USB'deki parola reddedilirse (ör. Windows parolası değişti) o kayıt bloklanır
   (`HKLM\SOFTWARE\StickIn\Blocked`) ve bir daha denenmez. `StickInKey.exe` ile yeniden kayıt bloğu kaldırır.
@@ -56,6 +58,11 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 - USB belleğin **donanım seri numarası** olmalı. Seri numarası olmayan ucuz bellekleri tool reddeder.
   Donanım seri no (USB descriptor) formatla değişmez; volume seri no kullanılmıyor.
 - Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
+- **BitLocker önerilir.** Disk şifreli değilse, bilgisayarı ve belleği birlikte ele geçiren biri kaydı diskten
+  okuyup parolayı çıkarabilir (Microsoft hesabında bu parola internette de geçerlidir).
+- Uzak masaüstü (RDP) giriş ekranında USB anahtar seçeneği gösterilmez; anahtar sadece bilgisayarın başındaki
+  kişiyi içeri alır.
+- USB'deki `winlogin.key` bir link (symlink/junction) ise kullanılmaz; tool da anahtarı link üzerinden yazmaz.
 - Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
 
 ### Perde ve autologon (Windows 11 ve 10'da gözlenen)
@@ -69,7 +76,8 @@ bu yüzden `SetSelected` hiç autologon istemez. `CredentialsChanged` sonrası
 Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
 
 İz kaydı: `HKLM\SOFTWARE\StickIn` altında `Trace` (DWORD) = 1 ise çağrı sırası
-`C:\ProgramData\StickIn\trace.log` dosyasına yazılır (parola yazılmaz).
+`C:\ProgramData\StickIn\trace.log` dosyasına yazılır (parola yazılmaz). Klasörü kurulum sadece SYSTEM ve
+Administrators erişimiyle oluşturur; klasör link ise ya da başka biri oluşturmuşsa iz kaydı yazılmaz.
 
 ## Olay günlüğü
 

@@ -152,6 +152,27 @@ function Install-Provider {
     Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name 'ThreadingModel' -Value 'Apartment'
     Write-Ok (T 'Registered the sign-in option.' 'Oturum açma seçeneği kaydedildi.')
 
+    # Trace folder (used only when HKLM\SOFTWARE\StickIn\Trace=1): SYSTEM and
+    # Administrators only. Created here so a standard user cannot create it
+    # first; the provider refuses to write to it otherwise.
+    $traceDir = Join-Path $env:ProgramData 'StickIn'
+    $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
+    if ($null -ne $item) {
+        $owner = (Get-Acl -LiteralPath $traceDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $owner -notin 'S-1-5-18', 'S-1-5-32-544') {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                [IO.Directory]::Delete($traceDir, $false)
+            } else {
+                & "$env:SystemRoot\System32\cmd.exe" /c "rd /s /q `"$traceDir`" >nul 2>&1"
+            }
+            $item = $null
+        }
+    }
+    if ($null -eq $item) { New-Item -ItemType Directory -Path $traceDir | Out-Null }
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    Set-Acl -LiteralPath $traceDir -AclObject $acl
+
     # Own classic event log "StickIn" (Applications and Services Logs), with
     # the source "StickIn" whose messages are in the DLL.
     New-Item -Path "$LogKey\StickIn" -Force | Out-Null

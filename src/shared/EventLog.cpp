@@ -46,8 +46,10 @@ namespace eventlog
         WORD cStrings = psz2 ? 2 : 1;
 
         // Cap what one process can add, so a stick replugged over and over
-        // cannot fill the log.
-        if (wType != EVENTLOG_INFORMATION_TYPE)
+        // cannot fill the log. Events that need the real key (a refused or
+        // failed logon) are never capped: someone replugging a bad stick must
+        // not be able to hide them behind the cap.
+        if (wType != EVENTLOG_INFORMATION_TYPE && dwEventId != MSG_KEY_BLOCKED && dwEventId != MSG_KEY_LOGON_FAILED)
         {
             LONG n = InterlockedIncrement(&g_cWarnings);
             if (n > kMaxWarnings + 1)

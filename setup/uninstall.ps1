@@ -27,6 +27,20 @@ function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -Foreg
 function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
 
+
+# Removes C:\ProgramData\StickIn without following links: a standard user
+# could have made it (or something in it) a junction to a protected folder.
+function Remove-TraceDir {
+    $dir = Join-Path $env:ProgramData 'StickIn'
+    $item = Get-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        [IO.Directory]::Delete($dir, $false)   # removes the link only
+    } else {
+        # rd /s removes nested junctions without entering them.
+        & "$env:SystemRoot\System32\cmd.exe" /c "rd /s /q `"$dir`" >nul 2>&1"
+    }
+}
 try {
     $title = T 'StickIn uninstall' 'Takgir kaldırma'
     Write-Host $title -ForegroundColor White
@@ -57,7 +71,7 @@ try {
     Remove-ItemProperty -LiteralPath $StateKey -Name Trace -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $LogKey) {
         # The log goes with the DLL that holds its messages.
-        cmd.exe /c 'wevtutil.exe cl StickIn >nul 2>&1'
+        & "$env:SystemRoot\System32\cmd.exe" /c "`"$env:SystemRoot\System32\wevtutil.exe`" cl StickIn >nul 2>&1"
         Remove-Item -LiteralPath $LogKey -Recurse -Force
     }
     Write-Ok (T 'The sign-in option is removed.' 'Oturum açma seçeneği kaldırıldı.')
@@ -74,7 +88,7 @@ try {
             }
         }
     }
-    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'StickIn') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-TraceDir
     Write-Ok (T 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.' 'Bitti. USB bellekteki winlogin.key dosyası artık işe yaramaz, silebilirsiniz.')
     exit 0
 } catch {

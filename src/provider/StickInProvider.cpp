@@ -77,6 +77,19 @@ CStickInProvider::~CStickInProvider()
     DllRelease();
 }
 
+// True if this LogonUI serves a remote desktop session rather than the
+// physical console.
+static bool IsRemoteSession()
+{
+    if (GetSystemMetrics(SM_REMOTESESSION) != 0)
+    {
+        return true;
+    }
+    DWORD dwSession = 0;
+    return ProcessIdToSessionId(GetCurrentProcessId(), &dwSession) &&
+           dwSession != WTSGetActiveConsoleSessionId();
+}
+
 HRESULT CStickInProvider::SetUsageScenario(
     CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     DWORD /*dwFlags*/)
@@ -86,6 +99,15 @@ HRESULT CStickInProvider::SetUsageScenario(
     {
     case CPUS_LOGON:
     case CPUS_UNLOCK_WORKSTATION:
+        // The key is a stick in this PC, so it only signs in the person at
+        // this PC. A remote desktop logon screen sees the same drives and
+        // would otherwise sign in whoever is connecting while the owner's
+        // stick is plugged in at the desk.
+        if (IsRemoteSession())
+        {
+            Trace(L"P SetUsageScenario remote session, not offered");
+            return E_NOTIMPL;
+        }
         _cpus = cpus;
         _fRecreateEnumeratedCredentials = true;
         return S_OK;

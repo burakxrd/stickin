@@ -93,8 +93,9 @@ namespace
         {
             return false;
         }
+        // A link is never a key file: opening it would follow it (see ReadKeyFile).
         DWORD attrs = GetFileAttributesW(szPath);
-        return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+        return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
     }
 
     // Queries the bus type and hardware serial of the device behind a drive letter.
@@ -519,12 +520,23 @@ HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
         return hr;
     }
 
-    HANDLE h = CreateFileW(szPath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // The stick is untrusted and this runs as SYSTEM in LogonUI: open the
+    // link itself, not what it points to (e.g. a UNC path, which would make
+    // the machine authenticate to it), and refuse anything but a plain file.
+    HANDLE h = CreateFileW(szPath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE)
     {
         DWORD dw = GetLastError();
         return (dw == ERROR_FILE_NOT_FOUND || dw == ERROR_PATH_NOT_FOUND || dw == ERROR_NOT_READY)
             ? E_USBKEY_NO_DEVICE : HRESULT_FROM_WIN32(dw);
+    }
+    FILE_ATTRIBUTE_TAG_INFO tag = {};
+    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag)) ||
+        (tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+    {
+        CloseHandle(h);
+        return E_USBKEY_BAD_FILE;
     }
 
     BYTE buf[kMaxKeyFileBytes];
@@ -595,7 +607,12 @@ HRESULT WriteKeyFileTemp(_In_ PCWSTR pszRoot, _In_ const KeyFile& key)
     CopyMemory(buf + cb, key.szSid, cchSid * sizeof(WCHAR));        cb += static_cast<DWORD>(cchSid * sizeof(WCHAR));
     CopyMemory(buf + cb, key.token, kTokenBytes);                   cb += kTokenBytes;
 
-    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // A leftover temp file, or a link someone put on the stick, is removed
+    // (DeleteFile removes a link, not its target). CREATE_NEW then makes a
+    // new plain file, so the token is never written through a link.
+    DeleteFileW(szPath);
+    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE)
     {
         hr = HrLastError();
