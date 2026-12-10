@@ -28,6 +28,9 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
 | Hesap domain / iş / okul hesabı | Tile'da "sadece yerel ve Microsoft hesaplarıyla çalışır" yazar, giriş denenmez. |
 | Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
+| Hesap kilitli / devre dışı | Windows'un mesajı çıkar ("Hesap kilitlendi" / "Hesap devre dışı"). Anahtar bloklanmaz, yanlış parola sayacı artmaz; bellek çıkarılıp takılana kadar yeniden denenmez. Kilit kalkınca anahtar yine çalışır. |
+| Parolanın süresi dolmuş / "sonraki girişte değiştir" | Windows'un mesajı çıkar, anahtar bloklanmaz. StickIn tile'ı parolayı değiştiremez: "Oturum açma seçenekleri" → parola tile'ında eski parola girilince Windows değiştirme formunu açar. Parola değişince anahtar bir kez reddedilip bloklanır; tool ile yeniden oluşturun. |
+| StickIn.dll silinmiş veya bozuk | LogonUI sağlayıcıyı yükleyemez, atlar; PIN ve parola normal çalışır. |
 
 ### Sınırlamalar
 
@@ -206,3 +209,11 @@ Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, C
   `MicrosoftAccount\e-posta` ile doğruluyor; Win+L, kilit ekranındayken takma, soğuk açılış ve ağ bağlantısı
   yokken USB ile giriş çalışıyor (`serialize msa`, olay 100, yeni 4625 yok). Test edilmedi: Microsoft parolası
   internetten değişince blok (kod yolu yerel hesapla aynı; `STATUS_WRONG_PASSWORD` de bloklar) ve Windows 11.
+- Dışarıda kalma senaryoları (2026-12-10, standart kullanıcı `ikinci`): "sonraki girişte değiştir" (0xC0000224),
+  süresi dolmuş parola (0xC000006E/0xC0000071, VM saati ileri alınarak), kilitli hesap (0xC0000234, eşik 3),
+  devre dışı hesap (0xC000006E/0xC0000072): her birinde tek deneme, olay 102, anahtar bloklanmadı,
+  `BadPasswordAttempts` artmadı, yeniden takmadan tekrar deneme yok. Kilit süresi dolunca ve hesap yeniden
+  etkinleşince anahtar çalıştı. Parola değiştirme akışı parola tile'ından tamamlandı; ardından eski parolalı
+  anahtar tek 4625 ile bloklandı (olay 101, sayaç 1). StickIn.dll yerinden kaldırıldığında ve rastgele baytlarla
+  değiştirildiğinde kilit ekranı PIN/parola ile normal açıldı. B belleği takılınca LogonUI `ikinci`'den `test`'e
+  geçip giriş yaptı.

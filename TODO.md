@@ -31,6 +31,8 @@
 - [x] Parolalı Microsoft hesabı desteği: CredPack + `MicrosoftAccount\e-posta`; tool uyarı + onay. Win10 VM'de gerçek
       hesapla doğrulandı (kilit, takma, soğuk açılış, çevrimdışı). Parolasız hesaplarda mümkün değil.
 - [ ] Microsoft hesabı: parola internetten değişince blok (tek 4625) ve Windows 11'de deneme.
+- [x] Dışarıda kalma senaryoları (Win10): kilitli / devre dışı hesap, süresi dolmuş / değiştirilmesi gereken parola,
+      eksik veya bozuk DLL. Hepsinde parola/PIN yolu açık kaldı, anahtar gereksiz bloklanmadı.
 - [x] Olay tabanlı USB algılama: `CM_Register_Notification` (volume arayüzü); olaydan sonra 10 sn boyunca 250 ms, boşta 5 sn yedek yoklama.
 - [x] Windows 10 22H2 (19045) VM testi: kurulum, tüm kilit/açılış senaryoları, PIN, dil, kaldırma geçti
       (Microsoft hesabı hariç; README'de "Windows 10 22H2 sonuçları").
