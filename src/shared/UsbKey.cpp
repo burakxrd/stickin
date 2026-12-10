@@ -531,9 +531,11 @@ HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
         return (dw == ERROR_FILE_NOT_FOUND || dw == ERROR_PATH_NOT_FOUND || dw == ERROR_NOT_READY)
             ? E_USBKEY_NO_DEVICE : HRESULT_FROM_WIN32(dw);
     }
-    FILE_ATTRIBUTE_TAG_INFO tag = {};
-    if (!GetFileInformationByHandleEx(h, FileAttributeTagInfo, &tag, sizeof(tag)) ||
-        (tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+    // GetFileInformationByHandle, not FileAttributeTagInfo: FAT sticks do not
+    // support the latter (ERROR_INVALID_PARAMETER).
+    BY_HANDLE_FILE_INFORMATION info = {};
+    if (!GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
     {
         CloseHandle(h);
         return E_USBKEY_BAD_FILE;

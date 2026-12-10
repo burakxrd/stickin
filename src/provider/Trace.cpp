@@ -53,9 +53,9 @@ namespace
             return false;
         }
         bool fSafe = false;
-        FILE_ATTRIBUTE_TAG_INFO tag = {};
-        if (GetFileInformationByHandleEx(hDir, FileAttributeTagInfo, &tag, sizeof(tag)) &&
-            (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        BY_HANDLE_FILE_INFORMATION dirInfo = {};
+        if (GetFileInformationByHandle(hDir, &dirInfo) &&
+            (dirInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(dirInfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
         {
             PSID pOwner = nullptr;
             PSECURITY_DESCRIPTOR pSd = nullptr;
