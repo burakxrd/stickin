@@ -41,7 +41,11 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
   Parolasız (sadece onay / Windows Hello) hesaplarda gönderecek parola yok, kullanılamaz. Tool parolayı
   `LogonUser("MicrosoftAccount", e-posta)` ile doğrular ve önce uyarıp onay ister: bu parola internette de geçerlidir;
   hem bilgisayarı (yönetici) hem belleği ele geçiren biri onu çıkarabilir. Parola internetten değiştirilirse ilk
-  denemede reddedilir ve anahtar bloklanır (yerel hesaptaki gibi); tool ile yeniden oluşturun. Anahtar hesap yerelken
+  denemede reddedilir ve anahtar bloklanır (yerel hesaptaki gibi); tool ile yeniden oluşturun. **Ancak** Windows
+  Microsoft hesabını önce bu bilgisayardaki önbellekle doğrular (oturum türü 11, CachedInteractive): parola internetten
+  değiştikten sonra da eski parola (anahtardaki veya elle yazılan) bu bilgisayarda, yeni parolayla bir kez girilene
+  kadar kabul edilir. Kayıp/çalıntı bir anahtarı iptal etmek için parola değiştirmek yetmez; tool'un "kaldır"
+  seçeneğini kullanın (LSA kaydını siler, anahtar hemen işe yaramaz hâle gelir). Anahtar hesap yerelken
   oluşturulup sonra Microsoft hesabına bağlanırsa da aynısı olur (eski yerel parola tek kez reddedilir).
   Olay günlüğüne e-posta değil `BİLGİSAYAR\kullanıcı` yazılır. Tespit: SID bu bilgisayarın yerel hesabı,
   `NetUserGetInfo` (level 24) `usri24_internet_identity` ve LogonUI'nin verdiği kullanıcı Microsoft kimlik sağlayıcısında,
@@ -207,8 +211,10 @@ Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, C
   `CredentialsChanged` → `GetCredentialCount autologon=1`. Takma olayından girişe ~15 ms.
 - Microsoft hesabına bağlı yerel hesap (parolalı gerçek hesap): tool hesabı tanıyıp uyarıyor, parolayı
   `MicrosoftAccount\e-posta` ile doğruluyor; Win+L, kilit ekranındayken takma, soğuk açılış ve ağ bağlantısı
-  yokken USB ile giriş çalışıyor (`serialize msa`, olay 100, yeni 4625 yok). Test edilmedi: Microsoft parolası
-  internetten değişince blok (kod yolu yerel hesapla aynı; `STATUS_WRONG_PASSWORD` de bloklar) ve Windows 11.
+  yokken USB ile giriş çalışıyor (`serialize msa`, olay 100, yeni 4625 yok). Parola internetten değiştirildikten
+  sonra: eski parolalı anahtar hem kilit açmada hem sıfırdan girişte kabul edildi (4624 type=11, önbellek). Yeni
+  parolayla bir kez girildikten (type=2) sonra anahtar tek denemede reddedildi (0xC000006D / 0xC000006A), olay 101,
+  bloklandı; yeniden takınca deneme yok. Test edilmedi: Windows 11.
 - Dışarıda kalma senaryoları (2026-12-10, standart kullanıcı `ikinci`): "sonraki girişte değiştir" (0xC0000224),
   süresi dolmuş parola (0xC000006E/0xC0000071, VM saati ileri alınarak), kilitli hesap (0xC0000234, eşik 3),
   devre dışı hesap (0xC000006E/0xC0000072): her birinde tek deneme, olay 102, anahtar bloklanmadı,
