@@ -28,8 +28,8 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
 | Hesap domain / iş / okul hesabı | Tile'da "sadece yerel ve Microsoft hesaplarıyla çalışır" yazar, giriş denenmez. |
 | Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
-| Hesap kilitli / devre dışı | Windows'un mesajı çıkar ("Hesap kilitlendi" / "Hesap devre dışı"). Anahtar bloklanmaz, yanlış parola sayacı artmaz; bellek çıkarılıp takılana kadar yeniden denenmez. Kilit kalkınca anahtar yine çalışır. |
-| Parolanın süresi dolmuş / "sonraki girişte değiştir" | Windows'un mesajı çıkar, anahtar bloklanmaz. StickIn tile'ı parolayı değiştiremez: "Oturum açma seçenekleri" → parola tile'ında eski parola girilince Windows değiştirme formunu açar. Parola değişince anahtar bir kez reddedilip bloklanır; tool ile yeniden oluşturun. |
+| Hesap kilitli / devre dışı / süresi dolmuş, giriş saati veya bilgisayar kısıtlaması | Tile nedeni ve ne yapılacağını yazar (ör. "Çok fazla yanlış parola denendiği için hesap bir süreliğine kilitlendi. Kilit kalkınca USB'yi çıkarıp takın…"). Anahtar bloklanmaz, yanlış parola sayacı artmaz; bellek çıkarılıp takılana kadar yeniden denenmez. Kısıtlama kalkınca anahtar yine çalışır. |
+| Parolanın süresi dolmuş / "sonraki girişte değiştir" | Önce Windows'un kendi penceresi çıkar, sonra tile ne yapılacağını yazar: StickIn parolayı değiştiremez; "Oturum açma seçenekleri" → parola simgesi → şu anki parola, Windows yeni parolayı sorar; ardından anahtarı tool ile yeniden oluşturun. Anahtar bloklanmaz. |
 | StickIn.dll silinmiş veya bozuk | LogonUI sağlayıcıyı yükleyemez, atlar; PIN ve parola normal çalışır. |
 
 ### Sınırlamalar
@@ -219,6 +219,10 @@ Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, C
   ekranında takma, Win+L, ağ kapalıyken ve soğuk açılışta USB ile giriş çalıştı (hepsi 4624 type=11). Parola
   internetten değişince eski anahtar yine önbellekle kabul edildi; yeni parolayla bir girişten sonra tek denemede
   reddedildi (0xC000006D / 0xC000006A), olay 101, bloklandı, yeniden takınca deneme yok.
+- Hata nedenini anlatan tile mesajları (Windows 11, standart kullanıcı `deneme`): "sonraki girişte değiştir"
+  (Windows'un penceresi, sonra bizim tile metni), kilitli hesap, devre dışı hesap, izinli giriş saati yok
+  (0xC000006E / 0xC000006F): her birinde doğru metin hem pencerede hem tile'da; tek deneme, anahtar bloklanmadı.
+  Kısıtlama kaldırılıp bellek yeniden takılınca giriş çalıştı.
 - Dışarıda kalma senaryoları (2026-12-10, standart kullanıcı `ikinci`): "sonraki girişte değiştir" (0xC0000224),
   süresi dolmuş parola (0xC000006E/0xC0000071, VM saati ileri alınarak), kilitli hesap (0xC0000234, eşik 3),
   devre dışı hesap (0xC000006E/0xC0000072): her birinde tek deneme, olay 102, anahtar bloklanmadı,
