@@ -2,6 +2,30 @@
 
 İlk review: 2026-12-05. Yapılanlar `usb-key-v2` branch'inde (bkz. commit mesajı ve README).
 
+## Sıradaki plan (limit yenilenince, sırayla)
+
+Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam audit 1.0'ın şartı.
+
+1. [ ] **Tam güvenlik audit'i** (`security-audit` skill, `standard` profil). Microsoft örneğinin fork'u gibi:
+       kapsam StickIn'in eklediği ve değiştirdiği kod. Önceki odaklı incelemenin bulguları ve düzeltmeleri
+       (3ad04f9, 974d2eb) README'de; audit bunları yeniden doğrulasın.
+2. [ ] **Ertelenen inceleme bulguları:**
+       - Anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde: durumu watcher thread'de önbelleğe al
+         (G/Ç'de bekleten aygıt kilit ekranını dondurmasın).
+       - `UnlockPassword` 8 bellekle sınırlı: 26 yap, kullanıcının SID'sini taşıyan bellekleri önce dene.
+       - Kaldırma silinmiş hesapların LSA kayıtlarını bırakıyor: HKLM'de kayıtlı SID listesi tut, oradan sil.
+       - Tool başka kullanıcının kaydını silmeden önce SID yerine hesap adını göstersin.
+3. [ ] **Audit bulgularının düzeltmesi** ve her düzeltmenin VM testi (FAT **ve** NTFS bellekle; 974d2eb dersi).
+4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
+       güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
+5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
+       USB hub, kart okuyucu, USB-C adaptör.
+6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
+7. [ ] **Yayın hazırlığı:** `SECURITY.md` + GitHub private vulnerability reporting, README'ye kısa tehdit modeli /
+       bilinen sınırlar, tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
+       veya SignPath OSS).
+8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
+
 ## Yapıldı (usb-key-v2)
 
 - [x] USB'de parola yok; LSA private data + AES-256-GCM, anahtar token + USB donanım seri no + SID'den türetiliyor (DPAPI `LOCAL_MACHINE` kaldırıldı).
