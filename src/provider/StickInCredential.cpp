@@ -73,6 +73,55 @@ namespace
             return Tx(L"Could not read the USB key.", L"USB anahtar okunamadı.");
         }
     }
+
+    // Why Windows refused the last logon from the key, and what the user can
+    // do. Only states Windows itself shows to anyone who types the right
+    // password; nothing about the key or the stored password.
+    PCWSTR FailureMessage(NTSTATUS ntsStatus, NTSTATUS ntsSubstatus)
+    {
+        NTSTATUS nts = (ntsStatus == STATUS_ACCOUNT_RESTRICTION && ntsSubstatus != STATUS_SUCCESS) ? ntsSubstatus : ntsStatus;
+        switch (nts)
+        {
+        case STATUS_PASSWORD_MUST_CHANGE:
+        case STATUS_PASSWORD_EXPIRED:
+            return Tx(L"Windows wants a new password for this account, and the USB key cannot change it. Choose the "
+                      L"password icon under \"Sign-in options\" and type your current password; Windows then asks for "
+                      L"a new one. After that, create the USB key again with StickInKey.",
+                      L"Windows bu hesap için yeni bir parola istiyor; USB anahtar parolayı değiştiremez. \"Oturum açma "
+                      L"seçenekleri\"nden parola simgesini seçip şu anki parolanızı yazın, Windows yeni parolayı "
+                      L"soracak. Sonra USB anahtarı StickInKey ile yeniden oluşturun.");
+        case STATUS_ACCOUNT_LOCKED_OUT:
+            return Tx(L"The account is locked for a while after too many wrong passwords. When the lock ends, unplug "
+                      L"and replug the USB key or press \"Sign in\".",
+                      L"Çok fazla yanlış parola denendiği için hesap bir süreliğine kilitlendi. Kilit kalkınca USB'yi "
+                      L"çıkarıp takın veya \"Giriş\"e basın.");
+        case STATUS_ACCOUNT_DISABLED:
+            return Tx(L"This account is turned off. An administrator has to turn it on again.",
+                      L"Bu hesap devre dışı bırakılmış. Bir yöneticinin hesabı yeniden açması gerekiyor.");
+        case STATUS_ACCOUNT_EXPIRED:
+            return Tx(L"This account has expired. An administrator has to extend it.",
+                      L"Bu hesabın kullanım süresi dolmuş. Bir yöneticinin süreyi uzatması gerekiyor.");
+        case STATUS_INVALID_LOGON_HOURS:
+            return Tx(L"This account cannot sign in at this time (set by an administrator).",
+                      L"Bu hesap şu saatte oturum açamaz (yönetici kısıtlaması).");
+        case STATUS_INVALID_WORKSTATION:
+        case STATUS_LOGON_TYPE_NOT_GRANTED:
+            return Tx(L"This account is not allowed to sign in on this PC (set by an administrator).",
+                      L"Bu hesabın bu bilgisayarda oturum açma izni yok (yönetici kısıtlaması).");
+        default:
+            return StatusMessage(S_FALSE);
+        }
+    }
+
+    // Whether ReportResult should show FailureMessage in a dialog. Not for an
+    // expired password (LogonUI shows its own dialog for it) and not for a
+    // status we have no text for (LogonUI's own message says more than ours).
+    bool ShowFailureDialog(NTSTATUS ntsStatus, NTSTATUS ntsSubstatus)
+    {
+        NTSTATUS nts = (ntsStatus == STATUS_ACCOUNT_RESTRICTION && ntsSubstatus != STATUS_SUCCESS) ? ntsSubstatus : ntsStatus;
+        return nts != STATUS_PASSWORD_MUST_CHANGE && nts != STATUS_PASSWORD_EXPIRED &&
+               FailureMessage(ntsStatus, ntsSubstatus) != StatusMessage(S_FALSE);
+    }
 }
 
 CStickInCredential::CStickInCredential():
@@ -84,6 +133,8 @@ CStickInCredential::CStickInCredential():
     _fIsLocalUser(false),
     _fRecordSubmitted(false),
     _fSuppressAutoLogon(false),
+    _ntsLastFailure(STATUS_SUCCESS),
+    _ntsLastFailureSub(STATUS_SUCCESS),
     _fMemBlocked(false),
     _fSupportedAccount(false),
     _fMicrosoftAccount(false),
@@ -308,7 +359,8 @@ HRESULT CStickInCredential::RefreshStatus()
     HRESULT hrKey = _CheckKey(nullptr, nullptr);
     _LogKeyState(hrKey);
     Trace(L"C RefreshStatus hr=0x%08lX suppress=%d", static_cast<unsigned long>(hrKey), _fSuppressAutoLogon ? 1 : 0);
-    _SetStatus(StatusMessage((SUCCEEDED(hrKey) && _fSuppressAutoLogon) ? S_FALSE : hrKey));
+    _SetStatus((SUCCEEDED(hrKey) && _fSuppressAutoLogon) ? FailureMessage(_ntsLastFailure, _ntsLastFailureSub)
+                                                          : StatusMessage(hrKey));
     return hrKey;
 }
 
@@ -561,21 +613,6 @@ HRESULT CStickInCredential::_PackIdentityProviderCredentials(_In_ PCWSTR pwzPlai
     return S_OK;
 }
 
-struct REPORT_RESULT_STATUS_INFO
-{
-    NTSTATUS ntsStatus;
-    NTSTATUS ntsSubstatus;
-    PCWSTR   pwzEnglish;
-    PCWSTR   pwzTurkish;
-    CREDENTIAL_PROVIDER_STATUS_ICON cpsi;
-};
-
-static const REPORT_RESULT_STATUS_INFO s_rgLogonStatusInfo[] =
-{
-    { STATUS_ACCOUNT_RESTRICTION, STATUS_ACCOUNT_DISABLED, L"This account is disabled.", L"Hesap devre dışı.", CPSI_WARNING },
-    { STATUS_ACCOUNT_LOCKED_OUT,  STATUS_SUCCESS,          L"This account is locked.", L"Hesap kilitlendi.", CPSI_ERROR   },
-};
-
 HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
                                         NTSTATUS ntsSubstatus,
                                         _Outptr_result_maybenull_ PWSTR *ppwszOptionalStatusText,
@@ -613,6 +650,8 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
     {
         // Whatever the reason, do not auto-submit again until the key is replugged.
         _fSuppressAutoLogon = true;
+        _ntsLastFailure = ntsStatus;
+        _ntsLastFailureSub = ntsSubstatus;
     }
 
     // A wrong password from the key: block this record so it is never sent
@@ -634,16 +673,13 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
         return S_OK;
     }
 
-    for (DWORD i = 0; i < ARRAYSIZE(s_rgLogonStatusInfo); i++)
+    if (fSubmitted && ntsStatus != STATUS_SUCCESS)
     {
-        if (s_rgLogonStatusInfo[i].ntsStatus == ntsStatus &&
-            (s_rgLogonStatusInfo[i].ntsSubstatus == ntsSubstatus || s_rgLogonStatusInfo[i].ntsSubstatus == STATUS_SUCCESS))
+        PCWSTR pszMessage = FailureMessage(ntsStatus, ntsSubstatus);
+        _SetStatus(pszMessage);
+        if (ShowFailureDialog(ntsStatus, ntsSubstatus) && SUCCEEDED(SHStrDupW(pszMessage, ppwszOptionalStatusText)))
         {
-            if (SUCCEEDED(SHStrDupW(Tx(s_rgLogonStatusInfo[i].pwzEnglish, s_rgLogonStatusInfo[i].pwzTurkish), ppwszOptionalStatusText)))
-            {
-                *pcpsiOptionalStatusIcon = s_rgLogonStatusInfo[i].cpsi;
-            }
-            break;
+            *pcpsiOptionalStatusIcon = CPSI_WARNING;
         }
     }
     return S_OK;

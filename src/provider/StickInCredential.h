@@ -104,7 +104,12 @@ public:
     bool CanAutoLogon();
 
     // The key was just plugged in: a deliberate retry, allow autologon again.
-    void OnKeyInserted() { _fSuppressAutoLogon = false; }
+    void OnKeyInserted()
+    {
+        _fSuppressAutoLogon = false;
+        _ntsLastFailure = 0;
+        _ntsLastFailureSub = 0;
+    }
 
     // The provider that owns this tile, or null once it lets go of it.
     void SetAutoLogonSink(_In_opt_ IAutoLogonSink* pSink) { _pAutoLogonSink = pSink; }
@@ -138,6 +143,10 @@ private:
     // Any failed attempt turns autologon off until the key is replugged, so
     // a locked/disabled/restricted account is not resubmitted in a loop.
     bool                                    _fSuppressAutoLogon;
+    // Why the last logon from the key failed, for the status text (reset with
+    // _fSuppressAutoLogon when the key is replugged).
+    NTSTATUS                                _ntsLastFailure;
+    NTSTATUS                                _ntsLastFailureSub;
 
     // In-memory copy of the wrong-password block, in case the registry
     // write in usbkey::BlockRecord fails.
