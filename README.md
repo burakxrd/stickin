@@ -231,6 +231,13 @@ Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, C
   (Windows'un penceresi, sonra bizim tile metni), kilitli hesap, devre dışı hesap, izinli giriş saati yok
   (0xC000006E / 0xC000006F): her birinde doğru metin hem pencerede hem tile'da; tek deneme, anahtar bloklanmadı.
   Kısıtlama kaldırılıp bellek yeniden takılınca giriş çalıştı.
+- Güvenlik incelemesi düzeltmeleri (Windows 11, 2026-12-10): NTFS bellekte `winlogin.key` →
+  `\\127.0.0.1\C$\...` sembolik linki: kilit ekranı "algılanmadı" dedi, SMB oturumu açılmadı.
+  `winlogin.key.tmp` → `C:\Users\Public\leak.bin` linkiyle anahtar oluşturma: linkler silindi, gerçek dosya
+  yazıldı, `leak.bin` oluşmadı. Uninstall, `ProgramData\StickIn` içindeki junction'ın hedefine dokunmadı;
+  klasörün kendisi junction iken kurulum linki kaldırıp kilitli bir klasör oluşturdu
+  (`O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`). NLA kapalı RDP giriş ekranında, bellek takılıyken
+  provider `remote session, not offered` dedi; konsolda soğuk açılış ve FAT bellekle giriş çalıştı.
 - Dışarıda kalma senaryoları (2026-12-10, standart kullanıcı `ikinci`): "sonraki girişte değiştir" (0xC0000224),
   süresi dolmuş parola (0xC000006E/0xC0000071, VM saati ileri alınarak), kilitli hesap (0xC0000234, eşik 3),
   devre dışı hesap (0xC000006E/0xC0000072): her birinde tek deneme, olay 102, anahtar bloklanmadı,

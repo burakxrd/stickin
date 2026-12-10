@@ -49,4 +49,8 @@
 - [x] Win32 yapılandırmaları kaldırıldı: sadece x64 (Win11 32 bit yok, 64 bit Windows 64 bit provider ister).
 - [x] Release: `v*` etiketiyle taslak release (zip + SHA256SUMS), dosyalarda sürüm bilgisi; public olunca attestation.
 - [x] LICENSE (MIT) ve Microsoft örneği için THIRD-PARTY-NOTICES.txt.
+- [ ] Güvenlik incelemesinden kalanlar: anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde (G/Ç'de bekleten
+      kötü niyetli bir aygıt kilit ekranını dondurabilir; durumu watcher thread'de önbelleğe al), `UnlockPassword` en
+      fazla 8 bellek deniyor (çok sayıda sahte bellek asılı gizler), kaldırma sadece var olan hesapların LSA kayıtlarını
+      siliyor (silinmiş hesapların kayıtları için HKLM'de SID listesi tut).
 - [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).
