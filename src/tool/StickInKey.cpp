@@ -470,10 +470,14 @@ namespace
             WCHAR szOtherSid[usbkey::kMaxSidChars];
             StringCchCopyW(szOtherSid, ARRAYSIZE(szOtherSid), existing.szSid);
             SecureZeroMemory(&existing, sizeof(existing));
-            wprintf(Tx(L"\nWARNING: This stick holds the key of another user (SID %s).\n"
+            // Show the account name (the SID alone says nothing to most people),
+            // so nobody removes another user's sign-in by mistake.
+            WCHAR szOtherName[512];
+            NameOfSid(szOtherSid, szOtherName, ARRAYSIZE(szOtherName));
+            wprintf(Tx(L"\nWARNING: This stick holds the key of another user: %s (SID %s).\n"
                        L"Overwriting it stops that user's USB login.\n",
-                       L"\nUYARI: Bu bellekte başka bir kullanıcının anahtarı var (SID %s).\n"
-                       L"Üzerine yazılırsa o kullanıcının USB ile girişi çalışmaz.\n"), szOtherSid);
+                       L"\nUYARI: Bu bellekte başka bir kullanıcının anahtarı var: %s (SID %s).\n"
+                       L"Üzerine yazılırsa o kullanıcının USB ile girişi çalışmaz.\n"), szOtherName, szOtherSid);
             if (!AskYesNo(Tx(L"Overwrite?", L"Üzerine yazılsın mı?")))
             {
                 return 1;
@@ -640,8 +644,44 @@ namespace
         if (st != NERR_Success)
         {
             wprintf(Tx(L"ERROR: Could not list the users of this PC (%lu).\n", L"HATA: Bu bilgisayarın kullanıcıları listelenemedi (%lu).\n"), st);
-            return 1;
+            rc = 1;
         }
+
+        // Records whose account was deleted after the key was made: no user
+        // above points to them, but they still hold a password (for a
+        // Microsoft account, one that works online too). Batches of 64; a few
+        // rounds are plenty, and the cap ends the loop even if a note cannot
+        // be removed.
+        usbkey::EnrolledSid noted[64];
+        for (int iPass = 0; iPass < 8; iPass++)
+        {
+            DWORD cNoted = usbkey::ListEnrolledSids(noted, ARRAYSIZE(noted));
+            for (DWORD i = 0; i < cNoted; i++)
+            {
+                bool fHadRecord = usbkey::IsEnrolled(noted[i].szSid);
+                HRESULT hr = usbkey::DeleteRecord(noted[i].szSid);   // also drops the note
+                if (FAILED(hr))
+                {
+                    rc = 1;
+                    wprintf(Tx(L"ERROR: Could not remove the record of %s (0x%08lX).\n",
+                               L"HATA: %s kaydı silinemedi (0x%08lX).\n"),
+                            noted[i].szSid, static_cast<unsigned long>(hr));
+                }
+                else if (fHadRecord)
+                {
+                    cRemoved++;
+                    WCHAR szName[512];
+                    NameOfSid(noted[i].szSid, szName, ARRAYSIZE(szName));
+                    LogKeyChange(MSG_KEY_REMOVED, szName);
+                    wprintf(Tx(L"Removed the USB key login record of %s.\n", L"%s için USB anahtar kaydı silindi.\n"), szName);
+                }
+            }
+            if (cNoted < ARRAYSIZE(noted))
+            {
+                break;
+            }
+        }
+
         wprintf(Tx(L"%lu USB key login record(s) removed.\n", L"%lu USB anahtar kaydı silindi.\n"), cRemoved);
         return rc;
     }

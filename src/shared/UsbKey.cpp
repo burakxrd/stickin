@@ -31,6 +31,9 @@ namespace
     constexpr wchar_t kKdfLabel[]   = L"StickIn v2";
     constexpr wchar_t kSecretPrefix[] = L"L$StickIn_";
     constexpr wchar_t kBlockedKey[] = L"SOFTWARE\\StickIn\\Blocked";
+    // One value per SID whose record was stored here, so the uninstaller can
+    // also remove the records of accounts that were deleted since.
+    constexpr wchar_t kEnrolledKey[] = L"SOFTWARE\\StickIn\\Enrolled";
 
     // Record layout (little endian):
     //   0  magic[4]
@@ -426,6 +429,25 @@ namespace
                                   RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY, nullptr, blocked, &cb);
         return ls == ERROR_SUCCESS && cb == kRecordIdBytes && memcmp(blocked, pRecordId, kRecordIdBytes) == 0;
     }
+
+    // Best effort: a missing note only means the uninstaller finds the record
+    // through the account instead (as before the note existed).
+    void NoteEnrolled(PCWSTR pszSid)
+    {
+        HKEY hKey = nullptr;
+        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kEnrolledKey, 0, nullptr, 0,
+                            KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr) == ERROR_SUCCESS)
+        {
+            DWORD one = 1;
+            RegSetValueExW(hKey, pszSid, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&one), sizeof(one));
+            RegCloseKey(hKey);
+        }
+    }
+
+    void ForgetEnrolled(PCWSTR pszSid)
+    {
+        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kEnrolledKey, pszSid);
+    }
 }
 
 DWORD EnumerateUsbDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
@@ -719,6 +741,7 @@ HRESULT StoreRecord(_In_ const KeyFile& key, _In_ PCWSTR pszSerial, _In_ PCWSTR 
     }
     if (SUCCEEDED(hr))
     {
+        NoteEnrolled(key.szSid);
         ClearBlock(key.szSid);
     }
     SecureZeroMemory(aesKey, sizeof(aesKey));
@@ -733,8 +756,46 @@ HRESULT DeleteRecord(_In_ PCWSTR pszSid)
     {
         hr = S_OK;
     }
+    if (SUCCEEDED(hr))
+    {
+        ForgetEnrolled(pszSid);
+    }
     ClearBlock(pszSid);
     return hr;
+}
+
+DWORD ListEnrolledSids(_Out_writes_(cMax) EnrolledSid* pSids, DWORD cMax)
+{
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kEnrolledKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &hKey) != ERROR_SUCCESS)
+    {
+        return 0;
+    }
+    DWORD cFound = 0;
+    for (DWORD i = 0; cFound < cMax; i++)
+    {
+        WCHAR szName[kMaxSidChars];
+        DWORD cchName = ARRAYSIZE(szName);
+        LSTATUS ls = RegEnumValueW(hKey, i, szName, &cchName, nullptr, nullptr, nullptr, nullptr);
+        if (ls == ERROR_NO_MORE_ITEMS)
+        {
+            break;
+        }
+        if (ls != ERROR_SUCCESS)
+        {
+            continue;   // e.g. a name too long to be a SID
+        }
+        // Only well-formed SIDs: the name becomes part of an LSA secret name.
+        PSID pSid = nullptr;
+        if (ConvertStringSidToSidW(szName, &pSid))
+        {
+            LocalFree(pSid);
+            StringCchCopyW(pSids[cFound].szSid, ARRAYSIZE(pSids[cFound].szSid), szName);
+            cFound++;
+        }
+    }
+    RegCloseKey(hKey);
+    return cFound;
 }
 
 bool IsEnrolled(_In_ PCWSTR pszSid)
@@ -754,7 +815,9 @@ HRESULT UnlockPassword(_In_ PCWSTR pszSid,
 {
     *ppszPassword = nullptr;
 
-    UsbDrive drives[8];
+    // Room for every drive letter: a few extra sticks with key files must not
+    // push the user's own stick out of the list.
+    UsbDrive drives[26];
     DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
     if (cDrives == 0)
     {

@@ -232,6 +232,21 @@ namespace
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_NO_DEVICE, L"missing key file is NO_DEVICE");
     }
 
+    // True if StoreRecord noted pszSid for the uninstaller.
+    bool IsNoted(PCWSTR pszSid)
+    {
+        usbkey::EnrolledSid sids[64];
+        DWORD c = usbkey::ListEnrolledSids(sids, ARRAYSIZE(sids));
+        for (DWORD i = 0; i < c; i++)
+        {
+            if (_wcsicmp(sids[i].szSid, pszSid) == 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void TestRecord(PCWSTR pszBase, PCWSTR pszSid)
     {
         wprintf(L"\n-- encrypted record\n");
@@ -255,6 +270,7 @@ namespace
 
         CheckHr(usbkey::StoreRecord(key, a.drive.szSerial, pszPassword), S_OK, L"StoreRecord");
         Check(usbkey::IsEnrolled(pszSid), L"enrolled after StoreRecord");
+        Check(IsNoted(pszSid), L"StoreRecord notes the SID for the uninstaller");
 
         BYTE recordId[usbkey::kRecordIdBytes] = {};
         CheckHr(Unlock(pszSid, &a.drive, 1, pszPassword, recordId), S_OK, L"original stick opens the record");
@@ -308,6 +324,7 @@ namespace
 
         CheckHr(usbkey::DeleteRecord(pszSid), S_OK, L"DeleteRecord");
         Check(!usbkey::IsEnrolled(pszSid), L"not enrolled after DeleteRecord");
+        Check(!IsNoted(pszSid), L"DeleteRecord drops the note");
         CheckHr(Unlock(pszSid, &a.drive, 1, szLong), usbkey::E_USBKEY_NOT_ENROLLED, L"deleted record is NOT_ENROLLED");
 
         usbkey::ClearBlock(pszSid);

@@ -19,6 +19,12 @@ $SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
 $LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
+# Folders from Windows itself, not from environment variables: this script runs
+# as administrator, and a program running as the user can change the user's
+# environment variables (SystemRoot, ProgramData) to point at a folder it controls.
+$System32    = [Environment]::SystemDirectory
+$ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
+$SystemDrive = [IO.Path]::GetPathRoot($System32).TrimEnd('\')
 # Who may use the StickIn event log: SYSTEM and Administrators read, write and
 # clear (0x7); Event Log Readers read (0x1). Nobody else can read it or write
 # fake events into it.
@@ -67,12 +73,12 @@ function New-RestorePointOnce {
 
     if (-not (Test-SystemRestoreOn)) {
         Write-Warn (T "System Restore is turned off on this PC." "Bu bilgisayarda Sistem Geri Yükleme kapalı.")
-        if (-not (Ask ((T "Turn on System Restore for drive {0} and create a restore point?" "{0} sürücüsü için Sistem Geri Yükleme açılıp geri yükleme noktası oluşturulsun mu?") -f $env:SystemDrive) $true)) {
+        if (-not (Ask ((T "Turn on System Restore for drive {0} and create a restore point?" "{0} sürücüsü için Sistem Geri Yükleme açılıp geri yükleme noktası oluşturulsun mu?") -f $SystemDrive) $true)) {
             return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
         }
         try {
-            Enable-ComputerRestore -Drive "$env:SystemDrive\"
-            Write-Ok ((T "System Restore turned on for {0}." "{0} için Sistem Geri Yükleme açıldı.") -f $env:SystemDrive)
+            Enable-ComputerRestore -Drive "$SystemDrive\"
+            Write-Ok ((T "System Restore turned on for {0}." "{0} için Sistem Geri Yükleme açıldı.") -f $SystemDrive)
         } catch {
             Write-Warn ((T "Could not turn on System Restore: {0}" "Sistem Geri Yükleme açılamadı: {0}") -f $_.Exception.Message)
             return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
@@ -120,7 +126,7 @@ function Install-Provider {
     Write-Step (T 'Install' 'Kurulum')
 
     $source = Join-Path $Here $DllName
-    $target = Join-Path $env:SystemRoot "System32\$DllName"
+    $target = Join-Path $System32 $DllName
     if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
 
     Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
@@ -131,12 +137,12 @@ function Install-Provider {
         Rename-Item -LiteralPath $target -NewName "$DllName.old"
         Copy-Item -LiteralPath $source -Destination $target -Force
     }
-    Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, "$env:SystemRoot\System32")
+    Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)
 
     foreach ($old in @("$CpRoot\$OldClsid", "$ClsidRoot\$OldClsid")) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     }
-    $oldDll = Join-Path $env:SystemRoot "System32\$OldDllName"
+    $oldDll = Join-Path $System32 $OldDllName
     if (Test-Path -LiteralPath $oldDll) {
         # Not registered any more; if the sign-in screen still holds it, it goes after a restart.
         Remove-Item -LiteralPath $oldDll -Force -ErrorAction SilentlyContinue
@@ -155,7 +161,7 @@ function Install-Provider {
     # Trace folder (used only when HKLM\SOFTWARE\StickIn\Trace=1): SYSTEM and
     # Administrators only. Created here so a standard user cannot create it
     # first; the provider refuses to write to it otherwise.
-    $traceDir = Join-Path $env:ProgramData 'StickIn'
+    $traceDir = Join-Path $ProgramData 'StickIn'
     $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
     if ($null -ne $item) {
         $owner = (Get-Acl -LiteralPath $traceDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
@@ -163,7 +169,7 @@ function Install-Provider {
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 [IO.Directory]::Delete($traceDir, $false)
             } else {
-                & "$env:SystemRoot\System32\cmd.exe" /c "rd /s /q `"$traceDir`" >nul 2>&1"
+                & (Join-Path $System32 'cmd.exe') /c "rd /s /q `"$traceDir`" >nul 2>&1"
             }
             $item = $null
         }

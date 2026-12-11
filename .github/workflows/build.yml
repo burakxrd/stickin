@@ -25,9 +25,13 @@ jobs:
       - name: Set version
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
+        # The tag name goes in through an environment variable, not pasted into
+        # the script, so a tag with a quote in it cannot run as code.
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          $v = '${{ github.ref_name }}'.Substring(1)
-          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Tag must look like v1.2.3, got ${{ github.ref_name }}" }
+          $v = $env:TAG.Substring(1)
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Tag must look like v1.2.3, got $env:TAG" }
           $h = Get-Content src/shared/Version.h -Raw
           $h = $h -replace 'MAJOR \d+', "MAJOR $($Matches[1])" -replace 'MINOR \d+', "MINOR $($Matches[2])" `
                   -replace 'PATCH \d+', "PATCH $($Matches[3])" -replace 'STRING "[^"]*"', "STRING `"$v`""
@@ -151,6 +155,8 @@ jobs:
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft \
-            --title "StickIn ${{ github.ref_name }}" --generate-notes "$NAME.zip" SHA256SUMS.txt
+          gh release create "$TAG" --repo "$REPO" --draft \
+            --title "StickIn $TAG" --generate-notes "$NAME.zip" SHA256SUMS.txt

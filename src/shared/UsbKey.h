@@ -94,6 +94,15 @@ namespace usbkey
     HRESULT DeleteRecord(_In_ PCWSTR pszSid);
     bool    IsEnrolled(_In_ PCWSTR pszSid);
 
+    // SIDs that StoreRecord noted in HKLM\SOFTWARE\StickIn\Enrolled (and
+    // DeleteRecord has not removed), including accounts deleted since.
+    // Used by the uninstaller. Returns the count, at most cMax.
+    struct EnrolledSid
+    {
+        WCHAR szSid[kMaxSidChars];
+    };
+    DWORD ListEnrolledSids(_Out_writes_(cMax) EnrolledSid* pSids, DWORD cMax);
+
     // Finds the stick whose key file belongs to pszSid (several sticks may be
     // plugged in) and opens the record.
     // On success *ppszPassword is CoTaskMemAlloc'd; wipe it with
