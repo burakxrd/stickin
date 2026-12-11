@@ -12,6 +12,10 @@
 //   tile is selected and CStickInCredential::SetSelected asks for autologon,
 //   so the session opens without pressing Enter.
 // * Key plugged in while LogonUI is showing: logs on at once (one shot).
+//   Not in the first seconds after the screen appears or after a sleep:
+//   Windows announces sticks again on wake and may mount them late at
+//   start-up, with nobody at the machine (see InsertGate.h). Such a stick
+//   waits for the curtain like one that was already there.
 // * No key / wrong key / blocked key: the tile stays and its status line
 //   says why; the normal password tile is still available.
 
@@ -22,6 +26,7 @@
 #include "StickInCredential.h"
 #include "guid.h"
 #include "Trace.h"
+#include "../shared/InsertGate.h"
 
 #pragma comment(lib, "cfgmgr32.lib")
 
@@ -35,6 +40,24 @@ namespace
     constexpr DWORD kIdlePollMs = 5000;
     constexpr DWORD kNoNotificationPollMs = 500; // when the PnP registration fails
     constexpr DWORD kStopWaitMs = 3000;
+
+    // Clocks for InsertGate, in milliseconds. The awake clock stops while
+    // the machine sleeps; the other two keep running.
+    ULONGLONG AwakeMs()
+    {
+        ULONGLONG ull = 0;
+        return QueryUnbiasedInterruptTime(&ull) ? ull / 10000 : GetTickCount64();
+    }
+
+    ULONGLONG SystemMs()
+    {
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        ULARGE_INTEGER uli;
+        uli.LowPart = ft.dwLowDateTime;
+        uli.HighPart = ft.dwHighDateTime;
+        return uli.QuadPart / 10000;
+    }
 
     // GUID_DEVINTERFACE_VOLUME. Not taken from ntddstor.h: with initguid.h
     // that header defines its GUIDs twice.
@@ -78,10 +101,12 @@ CStickInProvider::~CStickInProvider()
 }
 
 // True if this LogonUI serves a remote desktop session rather than the
-// physical console.
+// physical console, or the console is being shadowed over remote desktop.
+// (Third-party remote control tools that drive the console itself cannot be
+// told apart from the person at the PC; see the README.)
 static bool IsRemoteSession()
 {
-    if (GetSystemMetrics(SM_REMOTESESSION) != 0)
+    if (GetSystemMetrics(SM_REMOTESESSION) != 0 || GetSystemMetrics(SM_REMOTECONTROL) != 0)
     {
         return true;
     }
@@ -162,10 +187,21 @@ HRESULT CStickInProvider::Advise(
     }
     pcpe->AddRef();
 
+    // Pin the DLL here, on LogonUI's thread, so it cannot unload before the
+    // new thread has even started. The thread drops the pin as it exits.
+    pShared->hModule = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                       reinterpret_cast<LPCWSTR>(&_ThreadProc), &pShared->hModule);
+
     InterlockedIncrement(&pShared->cRef); // the thread's reference
     _hWorkerThread = CreateThread(nullptr, 0, _ThreadProc, pShared, 0, nullptr);
     if (_hWorkerThread == nullptr)
     {
+        if (pShared->hModule)
+        {
+            FreeLibrary(pShared->hModule);
+            pShared->hModule = nullptr;
+        }
         InterlockedDecrement(&pShared->cRef);
         pcpe->Release();
         pShared->pEvents = nullptr;
@@ -234,10 +270,8 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     WorkerShared* pShared = static_cast<WorkerShared*>(lpParameter);
     ICredentialProviderEvents* pEvents = pShared->pEvents;
 
-    // Pin the DLL so it cannot unload while this thread still runs its code.
-    HMODULE hSelf = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                       reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
+    // Advise pinned the DLL for this thread; the pin is dropped on exit.
+    HMODULE hSelf = pShared->hModule;
 
     // Volume arrival and removal events. The callback gets the event handle,
     // which lives as long as this thread's reference to the shared block;
@@ -254,6 +288,11 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     }
     Trace(L"W volume notification cr=%lu", static_cast<unsigned long>(cr));
 
+    // Sticks that appear right after start-up or a sleep do not count as
+    // plugged in (no one-shot logon); see InsertGate.h.
+    usbkey::InsertGate gate;
+    gate.Start(AwakeMs(), GetTickCount64(), SystemMs());
+
     DWORD dwWasMask = usbkey::KeyDriveMask();
     DWORD dwBurstStart = 0;
     bool fBurst = false;
@@ -266,6 +305,10 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         }
         DWORD dwTimeout = fBurst ? kBurstIntervalMs : (hNotify ? kIdlePollMs : kNoNotificationPollMs);
         DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, dwTimeout);
+        if (gate.Tick(AwakeMs(), GetTickCount64(), SystemMs()))
+        {
+            Trace(L"W woke from sleep (or clock changed): new sticks wait for the curtain");
+        }
         if (dwWait == WAIT_OBJECT_0 + 1)
         {
             // A tile asked for autologon (curtain lifted): re-enumerate now.
@@ -290,9 +333,11 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         if (dwMask != dwWasMask)
         {
             bool fAdded = (dwMask & ~dwWasMask) != 0;
+            bool fPluggedIn = fAdded && gate.IsOpen(AwakeMs());
             dwWasMask = dwMask;
-            Trace(L"W key drives 0x%lx %s", dwMask, fAdded ? L"(added)" : L"(removed)");
-            InterlockedExchange(&pShared->fKeyInserted, fAdded ? 1 : 0);
+            Trace(L"W key drives 0x%lx %s", dwMask,
+                  fPluggedIn ? L"(added)" : fAdded ? L"(added after start-up or wake: waits for the curtain)" : L"(removed)");
+            InterlockedExchange(&pShared->fKeyInserted, fPluggedIn ? 1 : 0);
             if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
                 pEvents->CredentialsChanged(pShared->upAdviseContext);
@@ -399,12 +444,12 @@ HRESULT CStickInProvider::GetCredentialAt(
 HRESULT CStickInProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
 {
     Trace(L"P SetUserArray");
+    users->AddRef(); // before the Release below, in case it is the same array
     if (_pCredProviderUserArray)
     {
         _pCredProviderUserArray->Release();
     }
     _pCredProviderUserArray = users;
-    _pCredProviderUserArray->AddRef();
     _fRecreateEnumeratedCredentials = true;
     return S_OK;
 }

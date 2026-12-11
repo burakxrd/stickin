@@ -18,6 +18,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../src/shared/InsertGate.h"
 #include "../src/shared/Lang.h"
 #include "../src/shared/UsbKey.h"
 
@@ -43,6 +44,52 @@ namespace
                     static_cast<unsigned long>(hrGot), static_cast<unsigned long>(hrWant));
         }
         Check(hrGot == hrWant, pszName);
+    }
+
+    // A stick that shows up right after start-up or a sleep must not count
+    // as plugged in; one plugged in later does. Times are made up.
+    void TestInsertGate()
+    {
+        using usbkey::InsertGate;
+        const unsigned long long kHour = 3600000;
+        InsertGate gate;
+        unsigned long long awake = 50000, tick = 90000, sys = 13400000000000ULL;
+        gate.Start(awake, tick, sys);
+        Check(!gate.IsOpen(awake), L"insert gate: closed at start-up");
+        Check(!gate.IsOpen(awake + InsertGate::kGraceMs - 1), L"insert gate: closed just before the grace ends");
+
+        // Ordinary passes with a little clock drift: no sleep seen.
+        bool fJump = false;
+        for (int i = 0; i < 100; i++)
+        {
+            awake += 5000;
+            tick += 5000 + (i % 3) * 16;
+            sys += 5000 - (i % 2) * 15;
+            if (gate.Tick(awake, tick, sys))
+            {
+                fJump = true;
+            }
+        }
+        Check(!fJump, L"insert gate: clock drift is not a sleep");
+        Check(gate.IsOpen(awake), L"insert gate: open after the grace");
+
+        // Sleep: the awake clock stands still, the others move an hour.
+        tick += kHour;
+        sys += kHour;
+        awake += 100;
+        tick += 100;
+        sys += 100;
+        Check(gate.Tick(awake, tick, sys), L"insert gate: sleep is noticed");
+        Check(!gate.IsOpen(awake + 1000), L"insert gate: closed right after waking");
+        Check(gate.IsOpen(awake + InsertGate::kGraceMs), L"insert gate: open again after the grace");
+
+        // Hibernation seen only by the tick count, and a system clock set back.
+        InsertGate gate2;
+        const unsigned long long kSys = 10 * kHour;
+        gate2.Start(1000, 1000, kSys);
+        Check(gate2.Tick(2000, 2000 + kHour, kSys + 1000), L"insert gate: tick jump alone closes it");
+        Check(gate2.Tick(30000, 30000 + kHour, kSys + 29000 - kHour), L"insert gate: clock set back closes it");
+        Check(!gate2.IsOpen(30000 + 5000), L"insert gate: closed after a clock change");
     }
 
     // The language setting round-trips and wins over the Windows language.
@@ -161,6 +208,45 @@ namespace
         return fOk;
     }
 
+    // A v2 key file holding the given SID characters and an all-zero token.
+    bool WriteRawKey(const FakeStick& stick, const WCHAR* pSid, WORD cchSid)
+    {
+        BYTE buf[1024] = { 'U', 'C', 'P', 'K', 2 };
+        DWORD cb = 5;
+        CopyMemory(buf + cb, &cchSid, sizeof(cchSid));
+        cb += sizeof(cchSid);
+        CopyMemory(buf + cb, pSid, cchSid * sizeof(WCHAR));
+        cb += static_cast<DWORD>(cchSid * sizeof(WCHAR));
+        cb += 32; // token
+        return WriteRaw(stick, buf, cb);
+    }
+
+    // True if the key's DACL is protected and lets no ordinary user in.
+    bool IsPrivateKey(PCWSTR pszPath)
+    {
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, pszPath, 0, READ_CONTROL | KEY_WOW64_64KEY, &hKey) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+        static BYTE sd[4096];
+        DWORD cb = sizeof(sd);
+        LSTATUS ls = RegGetKeySecurity(hKey, DACL_SECURITY_INFORMATION, sd, &cb);
+        RegCloseKey(hKey);
+        PWSTR pszSddl = nullptr;
+        if (ls != ERROR_SUCCESS ||
+            !ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &pszSddl, nullptr))
+        {
+            return false;
+        }
+        bool fPrivate = wcsncmp(pszSddl, L"D:P", 3) == 0 &&
+                        wcsstr(pszSddl, L";BU)") == nullptr &&
+                        wcsstr(pszSddl, L";AU)") == nullptr &&
+                        wcsstr(pszSddl, L";WD)") == nullptr;
+        LocalFree(pszSddl);
+        return fPrivate;
+    }
+
     // Unlocks from the given sticks and compares the password.
     HRESULT Unlock(PCWSTR pszSid, const usbkey::UsbDrive* pDrives, DWORD cDrives,
                    PCWSTR pszWant, BYTE* pRecordId = nullptr)
@@ -228,8 +314,37 @@ namespace
         WriteRaw(stick, huge, sizeof(huge));
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"oversized key file is BAD_FILE");
 
+        // The SID text on the stick must be a plain SID.
+        const WCHAR szPlain[] = L"S-1-5-21-1-2-3-1001";
+        WriteRawKey(stick, szPlain, static_cast<WORD>(ARRAYSIZE(szPlain) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), S_OK, L"plain SID in key file is read");
+        const WCHAR szEscape[] = L"S-1-5-21-1-2-3-1001\x1b[2J";
+        WriteRawKey(stick, szEscape, static_cast<WORD>(ARRAYSIZE(szEscape) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"SID with control characters is BAD_FILE");
+        const WCHAR szHidden[] = L"S-1-5-21-1-2-3-1001\0junk";
+        WriteRawKey(stick, szHidden, static_cast<WORD>(ARRAYSIZE(szHidden) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"SID with text after a NUL is BAD_FILE");
+        const WCHAR szAlias[] = L"BA";
+        WriteRawKey(stick, szAlias, static_cast<WORD>(ARRAYSIZE(szAlias) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"SDDL alias as SID is BAD_FILE");
+
         stick.Remove();
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_NO_DEVICE, L"missing key file is NO_DEVICE");
+    }
+
+    // True if StoreRecord noted pszSid for the uninstaller.
+    bool IsNoted(PCWSTR pszSid)
+    {
+        usbkey::EnrolledSid sids[64];
+        DWORD c = usbkey::ListEnrolledSids(sids, ARRAYSIZE(sids));
+        for (DWORD i = 0; i < c; i++)
+        {
+            if (_wcsicmp(sids[i].szSid, pszSid) == 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     void TestRecord(PCWSTR pszBase, PCWSTR pszSid)
@@ -255,6 +370,8 @@ namespace
 
         CheckHr(usbkey::StoreRecord(key, a.drive.szSerial, pszPassword), S_OK, L"StoreRecord");
         Check(usbkey::IsEnrolled(pszSid), L"enrolled after StoreRecord");
+        Check(IsNoted(pszSid), L"StoreRecord notes the SID for the uninstaller");
+        Check(IsPrivateKey(L"SOFTWARE\\StickIn\\Enrolled"), L"only SYSTEM and Administrators can read the Enrolled list");
 
         BYTE recordId[usbkey::kRecordIdBytes] = {};
         CheckHr(Unlock(pszSid, &a.drive, 1, pszPassword, recordId), S_OK, L"original stick opens the record");
@@ -282,6 +399,7 @@ namespace
 
         // Wrong-password protection.
         CheckHr(usbkey::BlockRecord(pszSid, recordId), S_OK, L"BlockRecord");
+        Check(IsPrivateKey(L"SOFTWARE\\StickIn\\Blocked"), L"only SYSTEM and Administrators can read the Blocked list");
         CheckHr(Unlock(pszSid, &a.drive, 1, pszPassword), usbkey::E_USBKEY_BLOCKED, L"blocked record is BLOCKED");
 
         // Re-provisioning: new key and record, block cleared, old key dead.
@@ -308,6 +426,7 @@ namespace
 
         CheckHr(usbkey::DeleteRecord(pszSid), S_OK, L"DeleteRecord");
         Check(!usbkey::IsEnrolled(pszSid), L"not enrolled after DeleteRecord");
+        Check(!IsNoted(pszSid), L"DeleteRecord drops the note");
         CheckHr(Unlock(pszSid, &a.drive, 1, szLong), usbkey::E_USBKEY_NOT_ENROLLED, L"deleted record is NOT_ENROLLED");
 
         usbkey::ClearBlock(pszSid);
@@ -337,6 +456,7 @@ int wmain()
     }
     wprintf(L"test user %s  SID %s\n", kTestUser, szSid);
 
+    TestInsertGate();
     TestLanguage();
     TestAccountKinds(szSid);
     TestKeyFile(szBase, szSid);

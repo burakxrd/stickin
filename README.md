@@ -23,6 +23,7 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 |---|---|
 | Açılışta veya Win+L'de USB takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
+| Uykudan / hazırda beklemeden dönüş, ya da ekran açıldıktan veya uyandıktan sonraki ilk 20 sn içinde beliren USB | Takılmış sayılmaz, kendi kendine giriş olmaz: Windows uyanınca belleği yeniden tanıtır, açılışta da geç bağlayabilir. Perde kaldırılınca giriş yapılır. Sistem saati değişince de 20 sn beklenir. |
 | Perde, tile yüklenmeden kaldırıldı (ör. kurulumdan sonraki ilk kilitlemede yavaş açılış) | Otomatik giriş olmaz; giriş düğmesi odaklıdır, Enter veya Space ile girilir. |
 | Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
@@ -60,8 +61,11 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 - Yönetici hakları olan biri LSA kaydını okuyabilir, ama token (USB) olmadan çözemez.
 - **BitLocker önerilir.** Disk şifreli değilse, bilgisayarı ve belleği birlikte ele geçiren biri kaydı diskten
   okuyup parolayı çıkarabilir (Microsoft hesabında bu parola internette de geçerlidir).
-- Uzak masaüstü (RDP) giriş ekranında USB anahtar seçeneği gösterilmez; anahtar sadece bilgisayarın başındaki
-  kişiyi içeri alır.
+- Uzak masaüstü (RDP) giriş ekranında ve RDP ile izlenen (shadow) konsolda USB anahtar seçeneği gösterilmez.
+  Konsolun kendisini uzaktan süren araçlar (TeamViewer, AnyDesk, VNC, Hızlı Yardım) bilgisayarın başındaki
+  kişiden ayırt edilemez: bellek takılıyken bu araçlarla bağlanan biri de tek tıkla girebilir.
+- Belleği kaybedince en doğrusu anahtarı tool ile kaldırmak. Aynı kullanıcı için yeni anahtar yapmak da eski
+  kaydı siler: LSA bir sırrın önceki değerini ayrıca saklar, StickIn bu kopyanın üstüne de yeni kaydı yazar.
 - USB'deki `winlogin.key` bir link (symlink/junction) ise kullanılmaz; tool da anahtarı link üzerinden yazmaz.
 - Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
 

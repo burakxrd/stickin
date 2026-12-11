@@ -13,9 +13,34 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        - Anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde: durumu watcher thread'de önbelleğe al
          (G/Ç'de bekleten aygıt kilit ekranını dondurmasın).
        - `UnlockPassword` 8 bellekle sınırlı: 26 yap, kullanıcının SID'sini taşıyan bellekleri önce dene.
+         **Yapıldı (`security-audit-fixes`):** 26 oldu; 26 sınırıyla her bellek denendiği için sıralama gerekmiyor.
        - Kaldırma silinmiş hesapların LSA kayıtlarını bırakıyor: HKLM'de kayıtlı SID listesi tut, oradan sil.
+         **Yapıldı (`security-audit-fixes`):** `HKLM\SOFTWARE\StickIn\Enrolled`; bu sürümden önce oluşturulan
+         anahtarlar listede yok, onlar için anahtarı bir kez yeniden oluşturmak yeterli.
        - Tool başka kullanıcının kaydını silmeden önce SID yerine hesap adını göstersin.
+         **Yapıldı (`security-audit-fixes`).**
 3. [ ] **Audit bulgularının düzeltmesi** ve her düzeltmenin VM testi (FAT **ve** NTFS bellekle; 974d2eb dersi).
+       Derin taramada (2026-12-11, `security-audit-fixes`) düzeltilenler PR #1'de. Karar veya donanım testi
+       isteyen açık bulgular:
+       - **Bellek takılı kalınca kendi kendine açılma (orta):** kodda düzeltildi (`InsertGate.h`): watcher
+         başladıktan ve her uykudan sonra 20 sn uyanık süre boyunca beliren bellek "takıldı" sayılmıyor,
+         perde bekleniyor. Uyku, saat farkından (`QueryUnbiasedInterruptTime` ile `GetTickCount64` / sistem
+         saati) anlaşılıyor. **Gerçek donanımda dene:** uyku, hazırda bekleme, hızlı başlatmalı ve soğuk açılış
+         (bellek takılı), Win+L'den 20 sn sonra takma (hemen giriş olmalı), trace'te "woke from sleep" satırı.
+         Bilinen sınır: açılışta bellek LogonUI'den 20 sn'den de geç bağlanırsa yine takılmış sayılır.
+       - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
+         Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
+         Advise'dan sonraki ilk birkaç yüz ms'yi yok say.
+       - G/Ç'de takılan aygıtta her kilitlemede 3 sn UI donması ve sızan bir thread (`CancelSynchronousIo`
+         veya tek, uzun ömürlü watcher).
+       - Herhangi bir `winlogin.key` dosyalı bellek, başarısız girişten sonraki bastırmayı tüm kutucuklarda
+         kaldırıyor; olay 102 sınırsız. Bastırmayı sadece kendi SID/seri no'lu belleği gelen kutucukta kaldır.
+       - Tool dahili SD kart okuyucu gibi kalıcı `DRIVE_REMOVABLE` sürücüleri listeliyor: sabit/USB dışı
+         sürücüde uyarı ve onay.
+       - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
+         izleme açılmaz).
+       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
+         pencere kapanırsa 0 kalabiliyor.
 4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
        güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,

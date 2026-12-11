@@ -120,6 +120,31 @@ namespace
         return ok && elevation.TokenIsElevated;
     }
 
+    // Ctrl+C: while a password is typed the console's echo is off, so it is
+    // turned back on before the tool stops. While the key is being written,
+    // Ctrl+C is ignored so the stick and the record stay in step.
+    HANDLE g_hEchoInput = nullptr;
+    DWORD g_dwEchoMode = 0;
+    volatile LONG g_fEchoOff = 0;
+    volatile LONG g_fWriting = 0;
+
+    BOOL WINAPI OnConsoleCtrl(DWORD dwCtrlType)
+    {
+        if (dwCtrlType != CTRL_C_EVENT && dwCtrlType != CTRL_BREAK_EVENT)
+        {
+            return FALSE;
+        }
+        if (g_fWriting)
+        {
+            return TRUE;
+        }
+        if (g_fEchoOff)
+        {
+            SetConsoleMode(g_hEchoInput, g_dwEchoMode);
+        }
+        return FALSE;
+    }
+
     // Reads a password with echo off. Rejects input longer than the buffer
     // instead of letting the rest spill into the next prompt.
     HRESULT ReadPassword(_Out_writes_(cch) PWSTR psz, DWORD cch)
@@ -131,8 +156,12 @@ namespace
         {
             return HRESULT_FROM_WIN32(GetLastError());
         }
+        g_hEchoInput = hIn;
+        g_dwEchoMode = dwOldMode;
+        InterlockedExchange(&g_fEchoOff, 1);
         if (!SetConsoleMode(hIn, (dwOldMode & ~ENABLE_ECHO_INPUT) | ENABLE_LINE_INPUT))
         {
+            InterlockedExchange(&g_fEchoOff, 0);
             return HRESULT_FROM_WIN32(GetLastError());
         }
 
@@ -169,6 +198,7 @@ namespace
         }
 
         SetConsoleMode(hIn, dwOldMode);
+        InterlockedExchange(&g_fEchoOff, 0);
         wprintf(L"\n");
         return hr;
     }
@@ -470,10 +500,14 @@ namespace
             WCHAR szOtherSid[usbkey::kMaxSidChars];
             StringCchCopyW(szOtherSid, ARRAYSIZE(szOtherSid), existing.szSid);
             SecureZeroMemory(&existing, sizeof(existing));
-            wprintf(Tx(L"\nWARNING: This stick holds the key of another user (SID %s).\n"
+            // Show the account name (the SID alone says nothing to most people),
+            // so nobody removes another user's sign-in by mistake.
+            WCHAR szOtherName[512];
+            NameOfSid(szOtherSid, szOtherName, ARRAYSIZE(szOtherName));
+            wprintf(Tx(L"\nWARNING: This stick holds the key of another user: %s (SID %s).\n"
                        L"Overwriting it stops that user's USB login.\n",
-                       L"\nUYARI: Bu bellekte başka bir kullanıcının anahtarı var (SID %s).\n"
-                       L"Üzerine yazılırsa o kullanıcının USB ile girişi çalışmaz.\n"), szOtherSid);
+                       L"\nUYARI: Bu bellekte başka bir kullanıcının anahtarı var: %s (SID %s).\n"
+                       L"Üzerine yazılırsa o kullanıcının USB ile girişi çalışmaz.\n"), szOtherName, szOtherSid);
             if (!AskYesNo(Tx(L"Overwrite?", L"Üzerine yazılsın mı?")))
             {
                 return 1;
@@ -506,6 +540,23 @@ namespace
             // before the record is stored changes nothing. A failure of the
             // final rename leaves the new record with the old key file, so
             // the tool must be run again (it says so below).
+            //
+            // The stick may have been swapped while the password was typed:
+            // check that the same device still has this drive letter, so the
+            // record is bound to the stick that gets the key file.
+            WCHAR szSerialNow[usbkey::kMaxSerialChars];
+            if (FAILED(usbkey::GetDriveSerial(drive.szRoot, szSerialNow, ARRAYSIZE(szSerialNow))) ||
+                wcscmp(szSerialNow, drive.szSerial) != 0)
+            {
+                hr = HRESULT_FROM_WIN32(ERROR_DEVICE_REMOVED);
+                wprintf(Tx(L"ERROR: The USB stick on %s changed. Run the tool again.\n",
+                           L"HATA: %s sürücüsündeki USB bellek değişti. Aracı tekrar çalıştırın.\n"),
+                        drive.szRoot);
+            }
+        }
+        InterlockedExchange(&g_fWriting, 1);
+        if (SUCCEEDED(hr))
+        {
             hr = usbkey::WriteKeyFileTemp(drive.szRoot, key);
             if (FAILED(hr))
             {
@@ -535,6 +586,7 @@ namespace
                         static_cast<unsigned long>(hr));
             }
         }
+        InterlockedExchange(&g_fWriting, 0);
 
         SecureZeroMemory(szPassword, sizeof(szPassword));
         SecureZeroMemory(&key, sizeof(key));
@@ -640,8 +692,50 @@ namespace
         if (st != NERR_Success)
         {
             wprintf(Tx(L"ERROR: Could not list the users of this PC (%lu).\n", L"HATA: Bu bilgisayarın kullanıcıları listelenemedi (%lu).\n"), st);
-            return 1;
+            rc = 1;
         }
+
+        // Records whose account was deleted after the key was made: no user
+        // above points to them, but they still hold a password (for a
+        // Microsoft account, one that works online too). Batches of 64; a few
+        // rounds are plenty, and the cap ends the loop even if a note cannot
+        // be removed.
+        usbkey::EnrolledSid noted[64];
+        for (int iPass = 0; iPass < 8; iPass++)
+        {
+            DWORD cNoted = usbkey::ListEnrolledSids(noted, ARRAYSIZE(noted));
+            for (DWORD i = 0; i < cNoted; i++)
+            {
+                bool fHadRecord = usbkey::IsEnrolled(noted[i].szSid);
+                HRESULT hr = usbkey::DeleteRecord(noted[i].szSid);   // also drops the note
+                if (FAILED(hr))
+                {
+                    rc = 1;
+                    wprintf(Tx(L"ERROR: Could not remove the record of %s (0x%08lX).\n",
+                               L"HATA: %s kaydı silinemedi (0x%08lX).\n"),
+                            noted[i].szSid, static_cast<unsigned long>(hr));
+                }
+                else if (fHadRecord)
+                {
+                    cRemoved++;
+                    WCHAR szName[512];
+                    NameOfSid(noted[i].szSid, szName, ARRAYSIZE(szName));
+                    LogKeyChange(MSG_KEY_REMOVED, szName);
+                    wprintf(Tx(L"Removed the USB key login record of %s.\n", L"%s için USB anahtar kaydı silindi.\n"), szName);
+                }
+            }
+            if (cNoted < ARRAYSIZE(noted))
+            {
+                break;
+            }
+        }
+        if (usbkey::ListEnrolledSids(noted, 1) > 0)
+        {
+            rc = 1;
+            wprintf(Tx(L"WARNING: Some USB key login records are still on this PC. Run \"StickInKey.exe --remove-all\" again.\n",
+                       L"UYARI: Bazı USB anahtar kayıtları hâlâ bu bilgisayarda. \"StickInKey.exe --remove-all\" komutunu tekrar çalıştırın.\n"));
+        }
+
         wprintf(Tx(L"%lu USB key login record(s) removed.\n", L"%lu USB anahtar kaydı silindi.\n"), cRemoved);
         return rc;
     }
@@ -659,11 +753,18 @@ namespace
         {
             return 1;
         }
+        bool fHadRecord = usbkey::IsEnrolled(szSid);
         HRESULT hr = usbkey::DeleteRecord(szSid);
         if (FAILED(hr))
         {
             wprintf(Tx(L"ERROR: Could not remove the record (0x%08lX).\n", L"HATA: Kayıt silinemedi (0x%08lX).\n"), static_cast<unsigned long>(hr));
             return 1;
+        }
+        if (!fHadRecord)
+        {
+            // Nothing was removed, so nothing goes into the event log.
+            wprintf(Tx(L"'%s' had no USB key login.\n", L"'%s' için USB anahtarla giriş zaten yoktu.\n"), szUser);
+            return 0;
         }
         WCHAR szTarget[512];
         StringCchPrintfW(szTarget, ARRAYSIZE(szTarget), L"%s\\%s", szDomain, szUser);
@@ -707,6 +808,7 @@ namespace
 int wmain(int argc, wchar_t** argv)
 {
     SetUpConsole();
+    SetConsoleCtrlHandler(OnConsoleCtrl, TRUE);
 
     // Non-interactive modes for the setup scripts.
     if (argc == 2 && _wcsicmp(argv[1], L"--remove-all") == 0)

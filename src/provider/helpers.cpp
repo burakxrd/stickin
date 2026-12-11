@@ -277,7 +277,9 @@ HRESULT KerbInteractiveUnlockLogonPack(
     KERB_INTERACTIVE_UNLOCK_LOGON *pkiulOut = (KERB_INTERACTIVE_UNLOCK_LOGON*)CoTaskMemAlloc(cb);
     if (pkiulOut)
     {
-        ZeroMemory(&pkiulOut->LogonId, sizeof(pkiulOut->LogonId));
+        // Zero the whole block: struct padding must not carry leftover heap
+        // (possibly an earlier password copy) to winlogon.
+        ZeroMemory(pkiulOut, cb);
 
         //
         // point pbBuffer at the beginning of the extra space
@@ -442,6 +444,7 @@ static HRESULT _ProtectAndCopyString(
             hr = E_UNEXPECTED;
         }
 
+        SecureZeroMemory(pwzToProtectCopy, wcslen(pwzToProtectCopy) * sizeof(wchar_t));
         CoTaskMemFree(pwzToProtectCopy);
     }
 
@@ -498,6 +501,7 @@ HRESULT ProtectIfNecessaryAndCopyPassword(
                 hr = _ProtectAndCopyString(pwzPasswordCopy, ppwzProtectedPassword);
             }
 
+            SecureZeroMemory(pwzPasswordCopy, wcslen(pwzPasswordCopy) * sizeof(wchar_t));
             CoTaskMemFree(pwzPasswordCopy);
         }
     }

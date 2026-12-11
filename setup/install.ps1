@@ -7,6 +7,9 @@
 #   3. Offers to create a USB key with StickInKey.exe.
 
 $ErrorActionPreference = 'Stop'
+# Load PowerShell's own modules only. As administrator, a module folder that
+# the user controls (Documents, or a PSModulePath they set) must not be used.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
 
 $Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProductName = 'StickIn'
@@ -19,6 +22,12 @@ $SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
 $LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
+# Folders from Windows itself, not from environment variables: this script runs
+# as administrator, and a program running as the user can change the user's
+# environment variables (SystemRoot, ProgramData) to point at a folder it controls.
+$System32    = [Environment]::SystemDirectory
+$ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
+$SystemDrive = [IO.Path]::GetPathRoot($System32).TrimEnd('\')
 # Who may use the StickIn event log: SYSTEM and Administrators read, write and
 # clear (0x7); Event Log Readers read (0x1). Nobody else can read it or write
 # fake events into it.
@@ -33,6 +42,14 @@ function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } el
 function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
 function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
+
+# True if Path is a real folder (not a link) owned by SYSTEM or Administrators.
+function Test-AdminOwned([string]$Path) {
+    $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $i -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    return $owner -in 'S-1-5-18', 'S-1-5-32-544'
+}
 function Write-Info([string]$Text) { Write-Host "   $Text" }
 
 # Yes/no question; Enter takes the default.
@@ -67,12 +84,12 @@ function New-RestorePointOnce {
 
     if (-not (Test-SystemRestoreOn)) {
         Write-Warn (T "System Restore is turned off on this PC." "Bu bilgisayarda Sistem Geri Yükleme kapalı.")
-        if (-not (Ask ((T "Turn on System Restore for drive {0} and create a restore point?" "{0} sürücüsü için Sistem Geri Yükleme açılıp geri yükleme noktası oluşturulsun mu?") -f $env:SystemDrive) $true)) {
+        if (-not (Ask ((T "Turn on System Restore for drive {0} and create a restore point?" "{0} sürücüsü için Sistem Geri Yükleme açılıp geri yükleme noktası oluşturulsun mu?") -f $SystemDrive) $true)) {
             return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
         }
         try {
-            Enable-ComputerRestore -Drive "$env:SystemDrive\"
-            Write-Ok ((T "System Restore turned on for {0}." "{0} için Sistem Geri Yükleme açıldı.") -f $env:SystemDrive)
+            Enable-ComputerRestore -Drive "$SystemDrive\"
+            Write-Ok ((T "System Restore turned on for {0}." "{0} için Sistem Geri Yükleme açıldı.") -f $SystemDrive)
         } catch {
             Write-Warn ((T "Could not turn on System Restore: {0}" "Sistem Geri Yükleme açılamadı: {0}") -f $_.Exception.Message)
             return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
@@ -120,7 +137,7 @@ function Install-Provider {
     Write-Step (T 'Install' 'Kurulum')
 
     $source = Join-Path $Here $DllName
-    $target = Join-Path $env:SystemRoot "System32\$DllName"
+    $target = Join-Path $System32 $DllName
     if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
 
     Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
@@ -131,12 +148,12 @@ function Install-Provider {
         Rename-Item -LiteralPath $target -NewName "$DllName.old"
         Copy-Item -LiteralPath $source -Destination $target -Force
     }
-    Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, "$env:SystemRoot\System32")
+    Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)
 
     foreach ($old in @("$CpRoot\$OldClsid", "$ClsidRoot\$OldClsid")) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     }
-    $oldDll = Join-Path $env:SystemRoot "System32\$OldDllName"
+    $oldDll = Join-Path $System32 $OldDllName
     if (Test-Path -LiteralPath $oldDll) {
         # Not registered any more; if the sign-in screen still holds it, it goes after a restart.
         Remove-Item -LiteralPath $oldDll -Force -ErrorAction SilentlyContinue
@@ -155,23 +172,34 @@ function Install-Provider {
     # Trace folder (used only when HKLM\SOFTWARE\StickIn\Trace=1): SYSTEM and
     # Administrators only. Created here so a standard user cannot create it
     # first; the provider refuses to write to it otherwise.
-    $traceDir = Join-Path $env:ProgramData 'StickIn'
-    $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
-    if ($null -ne $item) {
-        $owner = (Get-Acl -LiteralPath $traceDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $owner -notin 'S-1-5-18', 'S-1-5-32-544') {
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                [IO.Directory]::Delete($traceDir, $false)
-            } else {
-                & "$env:SystemRoot\System32\cmd.exe" /c "rd /s /q `"$traceDir`" >nul 2>&1"
-            }
-            $item = $null
-        }
-    }
-    if ($null -eq $item) { New-Item -ItemType Directory -Path $traceDir | Out-Null }
+    $traceDir = Join-Path $ProgramData 'StickIn'
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetSecurityDescriptorSddlForm('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
-    Set-Acl -LiteralPath $traceDir -AclObject $acl
+    $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
+    if ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        [IO.Directory]::Delete($traceDir, $false)   # removes the link only
+        $item = $null
+    }
+    if ($null -ne $item -and -not (Test-AdminOwned $traceDir)) {
+        # Made by another user. It is moved aside, never deleted: while an
+        # administrator deletes inside it, that user could swap a subfolder
+        # for a link and steer the delete to other files.
+        $aside = 'StickIn.untrusted-' + [Guid]::NewGuid().ToString('N')
+        try {
+            Rename-Item -LiteralPath $traceDir -NewName $aside
+            Write-Warn ((T 'Another user had made {0}; it was moved to {1}.' '{0} klasörünü başka bir kullanıcı oluşturmuştu; {1} adıyla kenara alındı.') -f $traceDir, $aside)
+        } catch {
+            Write-Warn ((T 'Could not move {0} aside: {1}' '{0} kenara alınamadı: {1}') -f $traceDir, $_.Exception.Message)
+        }
+    }
+    # Created in one step together with its ACL, so there is no moment in
+    # which another user could put something into it.
+    [IO.Directory]::CreateDirectory($traceDir, $acl) | Out-Null
+    if (Test-AdminOwned $traceDir) {
+        Set-Acl -LiteralPath $traceDir -AclObject $acl
+    } else {
+        Write-Warn ((T 'The trace folder {0} is not owned by Administrators, so tracing stays off.' 'İzleme klasörü {0} yöneticilere ait değil; izleme kapalı kalır.') -f $traceDir)
+    }
 
     # Own classic event log "StickIn" (Applications and Services Logs), with
     # the source "StickIn" whose messages are in the DLL.
