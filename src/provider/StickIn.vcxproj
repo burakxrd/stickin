@@ -121,6 +121,7 @@
     </ClCompile>
     <Link>
       <LinkControlFlowGuard>Guard</LinkControlFlowGuard>
+      <AdditionalOptions>/CETCOMPAT %(AdditionalOptions)</AdditionalOptions>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>

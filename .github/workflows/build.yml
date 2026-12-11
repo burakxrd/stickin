@@ -18,6 +18,8 @@ jobs:
         configuration: [Debug, Release]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
@@ -31,7 +33,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           $v = $env:TAG.Substring(1)
-          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Tag must look like v1.2.3, got $env:TAG" }
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?$') { throw "Tag must look like v1.2.3 or v1.2.3-beta, got $env:TAG" }
           $h = Get-Content src/shared/Version.h -Raw
           $h = $h -replace 'MAJOR \d+', "MAJOR $($Matches[1])" -replace 'MINOR \d+', "MINOR $($Matches[2])" `
                   -replace 'PATCH \d+', "PATCH $($Matches[3])" -replace 'STRING "[^"]*"', "STRING `"$v`""
@@ -88,6 +90,20 @@ jobs:
           cl /nologo /W4 /WX /utf-8 /EHsc /permissive- /std:c++17 ${{ matrix.configuration == 'Debug' && '/MTd /Od /Zi' || '/MT /O2' }} /DUNICODE /D_UNICODE /Fotests\out\ /Fetests\out\UsbKeyTests.exe tests\UsbKeyTests.cpp src\shared\UsbKey.cpp src\shared\Lang.cpp
           if errorlevel 1 exit /b 1
           tests\out\UsbKeyTests.exe
+
+      # The released binaries must keep their exploit mitigations: ASLR, DEP,
+      # Control Flow Guard and CET shadow stack compatibility.
+      - name: Check mitigations
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          foreach ($bin in 'x64/Release/StickIn.dll', 'x64/Release/StickInKey.exe') {
+            $out = (dumpbin /nologo /headers $bin) -join "`n"
+            foreach ($want in 'High Entropy Virtual Addresses', 'Dynamic base', 'NX compatible', 'Guard', 'CET compatible') {
+              if ($out -notmatch [regex]::Escape($want)) { Write-Host $out; throw "$bin lacks: $want" }
+            }
+            Write-Host "$bin ok"
+          }
 
       # What a user downloads: binaries and the setup scripts in one folder.
       - name: Assemble package

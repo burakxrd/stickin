@@ -161,6 +161,45 @@ namespace
         return fOk;
     }
 
+    // A v2 key file holding the given SID characters and an all-zero token.
+    bool WriteRawKey(const FakeStick& stick, const WCHAR* pSid, WORD cchSid)
+    {
+        BYTE buf[1024] = { 'U', 'C', 'P', 'K', 2 };
+        DWORD cb = 5;
+        CopyMemory(buf + cb, &cchSid, sizeof(cchSid));
+        cb += sizeof(cchSid);
+        CopyMemory(buf + cb, pSid, cchSid * sizeof(WCHAR));
+        cb += static_cast<DWORD>(cchSid * sizeof(WCHAR));
+        cb += 32; // token
+        return WriteRaw(stick, buf, cb);
+    }
+
+    // True if the key's DACL is protected and lets no ordinary user in.
+    bool IsPrivateKey(PCWSTR pszPath)
+    {
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, pszPath, 0, READ_CONTROL | KEY_WOW64_64KEY, &hKey) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+        static BYTE sd[4096];
+        DWORD cb = sizeof(sd);
+        LSTATUS ls = RegGetKeySecurity(hKey, DACL_SECURITY_INFORMATION, sd, &cb);
+        RegCloseKey(hKey);
+        PWSTR pszSddl = nullptr;
+        if (ls != ERROR_SUCCESS ||
+            !ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &pszSddl, nullptr))
+        {
+            return false;
+        }
+        bool fPrivate = wcsncmp(pszSddl, L"D:P", 3) == 0 &&
+                        wcsstr(pszSddl, L";BU)") == nullptr &&
+                        wcsstr(pszSddl, L";AU)") == nullptr &&
+                        wcsstr(pszSddl, L";WD)") == nullptr;
+        LocalFree(pszSddl);
+        return fPrivate;
+    }
+
     // Unlocks from the given sticks and compares the password.
     HRESULT Unlock(PCWSTR pszSid, const usbkey::UsbDrive* pDrives, DWORD cDrives,
                    PCWSTR pszWant, BYTE* pRecordId = nullptr)
@@ -228,6 +267,20 @@ namespace
         WriteRaw(stick, huge, sizeof(huge));
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"oversized key file is BAD_FILE");
 
+        // The SID text on the stick must be a plain SID.
+        const WCHAR szPlain[] = L"S-1-5-21-1-2-3-1001";
+        WriteRawKey(stick, szPlain, static_cast<WORD>(ARRAYSIZE(szPlain) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), S_OK, L"plain SID in key file is read");
+        const WCHAR szEscape[] = L"S-1-5-21-1-2-3-1001\x1b[2J";
+        WriteRawKey(stick, szEscape, static_cast<WORD>(ARRAYSIZE(szEscape) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"SID with control characters is BAD_FILE");
+        const WCHAR szHidden[] = L"S-1-5-21-1-2-3-1001\0junk";
+        WriteRawKey(stick, szHidden, static_cast<WORD>(ARRAYSIZE(szHidden) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"SID with text after a NUL is BAD_FILE");
+        const WCHAR szAlias[] = L"BA";
+        WriteRawKey(stick, szAlias, static_cast<WORD>(ARRAYSIZE(szAlias) - 1));
+        CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_BAD_FILE, L"SDDL alias as SID is BAD_FILE");
+
         stick.Remove();
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), usbkey::E_USBKEY_NO_DEVICE, L"missing key file is NO_DEVICE");
     }
@@ -271,6 +324,7 @@ namespace
         CheckHr(usbkey::StoreRecord(key, a.drive.szSerial, pszPassword), S_OK, L"StoreRecord");
         Check(usbkey::IsEnrolled(pszSid), L"enrolled after StoreRecord");
         Check(IsNoted(pszSid), L"StoreRecord notes the SID for the uninstaller");
+        Check(IsPrivateKey(L"SOFTWARE\\StickIn\\Enrolled"), L"only SYSTEM and Administrators can read the Enrolled list");
 
         BYTE recordId[usbkey::kRecordIdBytes] = {};
         CheckHr(Unlock(pszSid, &a.drive, 1, pszPassword, recordId), S_OK, L"original stick opens the record");
@@ -298,6 +352,7 @@ namespace
 
         // Wrong-password protection.
         CheckHr(usbkey::BlockRecord(pszSid, recordId), S_OK, L"BlockRecord");
+        Check(IsPrivateKey(L"SOFTWARE\\StickIn\\Blocked"), L"only SYSTEM and Administrators can read the Blocked list");
         CheckHr(Unlock(pszSid, &a.drive, 1, pszPassword), usbkey::E_USBKEY_BLOCKED, L"blocked record is BLOCKED");
 
         // Re-provisioning: new key and record, block cleared, old key dead.

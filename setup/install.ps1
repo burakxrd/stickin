@@ -7,6 +7,9 @@
 #   3. Offers to create a USB key with StickInKey.exe.
 
 $ErrorActionPreference = 'Stop'
+# Load PowerShell's own modules only. As administrator, a module folder that
+# the user controls (Documents, or a PSModulePath they set) must not be used.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
 
 $Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProductName = 'StickIn'
@@ -39,6 +42,14 @@ function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } el
 function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
 function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
+
+# True if Path is a real folder (not a link) owned by SYSTEM or Administrators.
+function Test-AdminOwned([string]$Path) {
+    $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $i -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    return $owner -in 'S-1-5-18', 'S-1-5-32-544'
+}
 function Write-Info([string]$Text) { Write-Host "   $Text" }
 
 # Yes/no question; Enter takes the default.
@@ -162,22 +173,33 @@ function Install-Provider {
     # Administrators only. Created here so a standard user cannot create it
     # first; the provider refuses to write to it otherwise.
     $traceDir = Join-Path $ProgramData 'StickIn'
-    $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
-    if ($null -ne $item) {
-        $owner = (Get-Acl -LiteralPath $traceDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $owner -notin 'S-1-5-18', 'S-1-5-32-544') {
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                [IO.Directory]::Delete($traceDir, $false)
-            } else {
-                & (Join-Path $System32 'cmd.exe') /c "rd /s /q `"$traceDir`" >nul 2>&1"
-            }
-            $item = $null
-        }
-    }
-    if ($null -eq $item) { New-Item -ItemType Directory -Path $traceDir | Out-Null }
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetSecurityDescriptorSddlForm('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
-    Set-Acl -LiteralPath $traceDir -AclObject $acl
+    $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
+    if ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        [IO.Directory]::Delete($traceDir, $false)   # removes the link only
+        $item = $null
+    }
+    if ($null -ne $item -and -not (Test-AdminOwned $traceDir)) {
+        # Made by another user. It is moved aside, never deleted: while an
+        # administrator deletes inside it, that user could swap a subfolder
+        # for a link and steer the delete to other files.
+        $aside = 'StickIn.untrusted-' + [Guid]::NewGuid().ToString('N')
+        try {
+            Rename-Item -LiteralPath $traceDir -NewName $aside
+            Write-Warn ((T 'Another user had made {0}; it was moved to {1}.' '{0} klasörünü başka bir kullanıcı oluşturmuştu; {1} adıyla kenara alındı.') -f $traceDir, $aside)
+        } catch {
+            Write-Warn ((T 'Could not move {0} aside: {1}' '{0} kenara alınamadı: {1}') -f $traceDir, $_.Exception.Message)
+        }
+    }
+    # Created in one step together with its ACL, so there is no moment in
+    # which another user could put something into it.
+    [IO.Directory]::CreateDirectory($traceDir, $acl) | Out-Null
+    if (Test-AdminOwned $traceDir) {
+        Set-Acl -LiteralPath $traceDir -AclObject $acl
+    } else {
+        Write-Warn ((T 'The trace folder {0} is not owned by Administrators, so tracing stays off.' 'İzleme klasörü {0} yöneticilere ait değil; izleme kapalı kalır.') -f $traceDir)
+    }
 
     # Own classic event log "StickIn" (Applications and Services Logs), with
     # the source "StickIn" whose messages are in the DLL.

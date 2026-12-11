@@ -6,6 +6,9 @@
 # another one.
 
 $ErrorActionPreference = 'Stop'
+# Load PowerShell's own modules only. As administrator, a module folder that
+# the user controls (Documents, or a PSModulePath they set) must not be used.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
 
 $Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProductName = 'StickIn'
@@ -32,18 +35,37 @@ function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -Foreg
 function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
 
+# True if Path is a real folder (not a link) owned by SYSTEM or Administrators.
+function Test-AdminOwned([string]$Path) {
+    $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $i -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    return $owner -in 'S-1-5-18', 'S-1-5-32-544'
+}
 
-# Removes C:\ProgramData\StickIn without following links: a standard user
-# could have made it (or something in it) a junction to a protected folder.
+
+# Removes C:\ProgramData\StickIn without following links and without a
+# recursive delete: if a standard user put folders or links in it, a
+# recursive delete as administrator could be steered to other files halfway
+# through. Only the trace file and the empty folder are removed.
 function Remove-TraceDir {
     $dir = Join-Path $ProgramData 'StickIn'
     $item = Get-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue
     if ($null -eq $item) { return }
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
         [IO.Directory]::Delete($dir, $false)   # removes the link only
-    } else {
-        # rd /s removes nested junctions without entering them.
-        & (Join-Path $System32 'cmd.exe') /c "rd /s /q `"$dir`" >nul 2>&1"
+        return
+    }
+    if (-not (Test-AdminOwned $dir)) {
+        Write-Warn ((T '{0} was made by another user and was left as it is.' '{0} başka bir kullanıcı tarafından oluşturulmuş; olduğu gibi bırakıldı.') -f $dir)
+        return
+    }
+    $log = Join-Path $dir 'trace.log'
+    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+    try {
+        [IO.Directory]::Delete($dir, $false)   # only if empty
+    } catch {
+        Write-Warn ((T '{0} is not empty and was left as it is.' '{0} boş değil; olduğu gibi bırakıldı.') -f $dir)
     }
 }
 try {
@@ -59,8 +81,10 @@ try {
 
     Write-Step (T 'Stored passwords' 'Saklanan parolalar')
     $tool = Join-Path $Here 'StickInKey.exe'
+    $removedAll = $false
     if (Test-Path -LiteralPath $tool) {
         & $tool --remove-all
+        $removedAll = ($LASTEXITCODE -eq 0)
         if ($LASTEXITCODE -ne 0) { Write-Warn (T 'Some records could not be removed (see above).' 'Bazı kayıtlar silinemedi (yukarıya bakın).') }
     } else {
         Write-Warn (T 'StickInKey.exe is missing next to this script; stored records were not removed.' 'StickInKey.exe bu dosyanın yanında yok; saklanan kayıtlar silinmedi.')
@@ -73,10 +97,13 @@ try {
         }
     }
     if (Test-Path -LiteralPath "$StateKey\Blocked") { Remove-Item -LiteralPath "$StateKey\Blocked" -Recurse -Force }
+    # The list of enrolled accounts goes once every record is gone; if some
+    # could not be removed, it stays so a later --remove-all still finds them.
+    if ($removedAll -and (Test-Path -LiteralPath "$StateKey\Enrolled")) { Remove-Item -LiteralPath "$StateKey\Enrolled" -Recurse -Force }
     Remove-ItemProperty -LiteralPath $StateKey -Name Trace -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $LogKey) {
         # The log goes with the DLL that holds its messages.
-        & (Join-Path $System32 'cmd.exe') /c "`"$(Join-Path $System32 'wevtutil.exe')`" cl StickIn >nul 2>&1"
+        & (Join-Path $System32 'cmd.exe') /d /c "`"$(Join-Path $System32 'wevtutil.exe')`" cl StickIn >nul 2>&1"
         Remove-Item -LiteralPath $LogKey -Recurse -Force
     }
     Write-Ok (T 'The sign-in option is removed.' 'Oturum açma seçeneği kaldırıldı.')

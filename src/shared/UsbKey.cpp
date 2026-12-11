@@ -190,8 +190,23 @@ namespace
         return S_OK;
     }
 
+    // True if pszRoot is the volume Windows runs from. That volume is never a
+    // key stick, even when Windows itself boots from a USB disk: a key file
+    // there would never leave the PC.
+    bool IsWindowsVolume(PCWSTR pszRoot)
+    {
+        WCHAR szWindows[MAX_PATH];
+        UINT cch = GetSystemWindowsDirectoryW(szWindows, ARRAYSIZE(szWindows));
+        return cch >= 2 && cch < ARRAYSIZE(szWindows) && szWindows[1] == L':' &&
+               (szWindows[0] | 0x20) == (pszRoot[0] | 0x20);
+    }
+
     bool IsUsbDrive(PCWSTR pszRoot, PWSTR pszSerial, DWORD cchSerial)
     {
+        if (IsWindowsVolume(pszRoot))
+        {
+            return false;
+        }
         UINT type = GetDriveTypeW(pszRoot);
         if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED)
         {
@@ -430,13 +445,65 @@ namespace
         return ls == ERROR_SUCCESS && cb == kRecordIdBytes && memcmp(blocked, pRecordId, kRecordIdBytes) == 0;
     }
 
+    // The Enrolled and Blocked keys tell who uses a USB key. HKLM\SOFTWARE
+    // lets every user read, so these two get a DACL for SYSTEM and
+    // Administrators only. A key made by an older version gets the same DACL
+    // the next time it is written.
+    LSTATUS CreatePrivateKey(PCWSTR pszPath, HKEY* phKey)
+    {
+        *phKey = nullptr;
+        PSECURITY_DESCRIPTOR pSd = nullptr;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)", SDDL_REVISION_1, &pSd, nullptr))
+        {
+            return static_cast<LSTATUS>(GetLastError());
+        }
+        SECURITY_ATTRIBUTES sa = {};
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = pSd;
+        DWORD dwDisposition = 0;
+        LSTATUS ls = RegCreateKeyExW(HKEY_LOCAL_MACHINE, pszPath, 0, nullptr, 0,
+                                     KEY_SET_VALUE | WRITE_DAC | KEY_WOW64_64KEY, &sa, phKey, &dwDisposition);
+        if (ls == ERROR_SUCCESS && dwDisposition == REG_OPENED_EXISTING_KEY)
+        {
+            RegSetKeySecurity(*phKey, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, pSd);
+        }
+        LocalFree(pSd);
+        return ls;
+    }
+
+    // A SID from a key file is used only if it is a plain "S-1-..." string:
+    // no hidden characters, no text after a NUL, no SDDL alias. The tool
+    // prints it and LSA secret names are built from it.
+    bool IsSidString(PCWSTR pszSid, size_t cchSid)
+    {
+        if (wcslen(pszSid) != cchSid || cchSid < 4 || wcsncmp(pszSid, L"S-1-", 4) != 0)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < cchSid; i++)
+        {
+            WCHAR ch = pszSid[i];
+            if (ch != L'S' && ch != L'-' && (ch < L'0' || ch > L'9'))
+            {
+                return false;
+            }
+        }
+        PSID pSid = nullptr;
+        if (!ConvertStringSidToSidW(pszSid, &pSid))
+        {
+            return false;
+        }
+        LocalFree(pSid);
+        return true;
+    }
+
     // Best effort: a missing note only means the uninstaller finds the record
     // through the account instead (as before the note existed).
     void NoteEnrolled(PCWSTR pszSid)
     {
         HKEY hKey = nullptr;
-        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kEnrolledKey, 0, nullptr, 0,
-                            KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr) == ERROR_SUCCESS)
+        if (CreatePrivateKey(kEnrolledKey, &hKey) == ERROR_SUCCESS)
         {
             DWORD one = 1;
             RegSetValueExW(hKey, pszSid, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&one), sizeof(one));
@@ -603,6 +670,10 @@ HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
             CopyMemory(pKey->szSid, buf + cbFixed, cchSid * sizeof(WCHAR));
             pKey->szSid[cchSid] = L'\0';
             CopyMemory(pKey->token, buf + cbFixed + cchSid * sizeof(WCHAR), kTokenBytes);
+            if (!IsSidString(pKey->szSid, cchSid))
+            {
+                hr = E_USBKEY_BAD_FILE;
+            }
         }
     }
     SecureZeroMemory(buf, sizeof(buf));
@@ -737,11 +808,19 @@ HRESULT StoreRecord(_In_ const KeyFile& key, _In_ PCWSTR pszSerial, _In_ PCWSTR 
     }
     if (SUCCEEDED(hr))
     {
+        // Note first: a note without a record is harmless, a record without
+        // a note could be missed by the uninstaller.
+        NoteEnrolled(key.szSid);
         hr = WriteSecret(key.szSid, record, kHeaderBytes + cbCt);
     }
     if (SUCCEEDED(hr))
     {
-        NoteEnrolled(key.szSid);
+        // LSA keeps the previous value of a secret as its "old value", out of
+        // reach of LsaRetrievePrivateData but readable by SYSTEM. Writing the
+        // new record a second time overwrites that copy, so a lost stick's
+        // record is gone once a new key is made. Best effort: the new record
+        // is already stored.
+        (void)WriteSecret(key.szSid, record, kHeaderBytes + cbCt);
         ClearBlock(key.szSid);
     }
     SecureZeroMemory(aesKey, sizeof(aesKey));
@@ -955,8 +1034,7 @@ void FreePassword(_In_opt_ PWSTR pszPassword)
 HRESULT BlockRecord(_In_ PCWSTR pszSid, _In_reads_bytes_(kRecordIdBytes) const BYTE* pRecordId)
 {
     HKEY hKey = nullptr;
-    LSTATUS ls = RegCreateKeyExW(HKEY_LOCAL_MACHINE, kBlockedKey, 0, nullptr, 0,
-                                 KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &hKey, nullptr);
+    LSTATUS ls = CreatePrivateKey(kBlockedKey, &hKey);
     if (ls == ERROR_SUCCESS)
     {
         ls = RegSetValueExW(hKey, pszSid, 0, REG_BINARY, pRecordId, kRecordIdBytes);

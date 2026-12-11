@@ -89,6 +89,7 @@ private:
         HANDLE                      hDevice;        // a volume arrived or left (set by the PnP callback)
         ICredentialProviderEvents*  pEvents;        // reference owned by the provider
         UINT_PTR                    upAdviseContext;
+        HMODULE                     hModule;        // DLL pin taken by Advise, dropped by the thread
     };
     static void _ReleaseShared(WorkerShared* pShared);
 

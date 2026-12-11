@@ -20,6 +20,26 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        - Tool başka kullanıcının kaydını silmeden önce SID yerine hesap adını göstersin.
          **Yapıldı (`security-audit-fixes`).**
 3. [ ] **Audit bulgularının düzeltmesi** ve her düzeltmenin VM testi (FAT **ve** NTFS bellekle; 974d2eb dersi).
+       Derin taramada (2026-12-11, `security-audit-fixes`) düzeltilenler PR #1'de. Karar veya donanım testi
+       isteyen açık bulgular:
+       - **Bellek takılı kalınca kendi kendine açılma (orta):** watcher her yeni beliren bellek sürücüsünü
+         "şimdi takıldı" sayıyor. Uykudan/hazırda beklemeden dönüşte, USB yeniden tanınınca veya açılışta
+         sürücü LogonUI'den geç gelince ekran tuşa basmadan açılabilir. Öneri: Advise ve uyanmadan sonraki
+         birkaç saniyede gelen belleği takma sayma; aynı seri no'lu bellek en az ~2 sn yok olmuşsa say.
+         Uyku, hazırda bekleme ve açılışta gerçek donanımda dene.
+       - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
+         Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
+         Advise'dan sonraki ilk birkaç yüz ms'yi yok say.
+       - G/Ç'de takılan aygıtta her kilitlemede 3 sn UI donması ve sızan bir thread (`CancelSynchronousIo`
+         veya tek, uzun ömürlü watcher).
+       - Herhangi bir `winlogin.key` dosyalı bellek, başarısız girişten sonraki bastırmayı tüm kutucuklarda
+         kaldırıyor; olay 102 sınırsız. Bastırmayı sadece kendi SID/seri no'lu belleği gelen kutucukta kaldır.
+       - Tool dahili SD kart okuyucu gibi kalıcı `DRIVE_REMOVABLE` sürücüleri listeliyor: sabit/USB dışı
+         sürücüde uyarı ve onay.
+       - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
+         izleme açılmaz).
+       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
+         pencere kapanırsa 0 kalabiliyor.
 4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
        güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,

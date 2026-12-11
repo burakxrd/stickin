@@ -78,10 +78,12 @@ CStickInProvider::~CStickInProvider()
 }
 
 // True if this LogonUI serves a remote desktop session rather than the
-// physical console.
+// physical console, or the console is being shadowed over remote desktop.
+// (Third-party remote control tools that drive the console itself cannot be
+// told apart from the person at the PC; see the README.)
 static bool IsRemoteSession()
 {
-    if (GetSystemMetrics(SM_REMOTESESSION) != 0)
+    if (GetSystemMetrics(SM_REMOTESESSION) != 0 || GetSystemMetrics(SM_REMOTECONTROL) != 0)
     {
         return true;
     }
@@ -162,10 +164,21 @@ HRESULT CStickInProvider::Advise(
     }
     pcpe->AddRef();
 
+    // Pin the DLL here, on LogonUI's thread, so it cannot unload before the
+    // new thread has even started. The thread drops the pin as it exits.
+    pShared->hModule = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                       reinterpret_cast<LPCWSTR>(&_ThreadProc), &pShared->hModule);
+
     InterlockedIncrement(&pShared->cRef); // the thread's reference
     _hWorkerThread = CreateThread(nullptr, 0, _ThreadProc, pShared, 0, nullptr);
     if (_hWorkerThread == nullptr)
     {
+        if (pShared->hModule)
+        {
+            FreeLibrary(pShared->hModule);
+            pShared->hModule = nullptr;
+        }
         InterlockedDecrement(&pShared->cRef);
         pcpe->Release();
         pShared->pEvents = nullptr;
@@ -234,10 +247,8 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     WorkerShared* pShared = static_cast<WorkerShared*>(lpParameter);
     ICredentialProviderEvents* pEvents = pShared->pEvents;
 
-    // Pin the DLL so it cannot unload while this thread still runs its code.
-    HMODULE hSelf = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                       reinterpret_cast<LPCWSTR>(&_ThreadProc), &hSelf);
+    // Advise pinned the DLL for this thread; the pin is dropped on exit.
+    HMODULE hSelf = pShared->hModule;
 
     // Volume arrival and removal events. The callback gets the event handle,
     // which lives as long as this thread's reference to the shared block;
@@ -399,12 +410,12 @@ HRESULT CStickInProvider::GetCredentialAt(
 HRESULT CStickInProvider::SetUserArray(_In_ ICredentialProviderUserArray* users)
 {
     Trace(L"P SetUserArray");
+    users->AddRef(); // before the Release below, in case it is the same array
     if (_pCredProviderUserArray)
     {
         _pCredProviderUserArray->Release();
     }
     _pCredProviderUserArray = users;
-    _pCredProviderUserArray->AddRef();
     _fRecreateEnumeratedCredentials = true;
     return S_OK;
 }
