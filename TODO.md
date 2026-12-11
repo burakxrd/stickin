@@ -22,11 +22,12 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
 3. [ ] **Audit bulgularının düzeltmesi** ve her düzeltmenin VM testi (FAT **ve** NTFS bellekle; 974d2eb dersi).
        Derin taramada (2026-12-11, `security-audit-fixes`) düzeltilenler PR #1'de. Karar veya donanım testi
        isteyen açık bulgular:
-       - **Bellek takılı kalınca kendi kendine açılma (orta):** watcher her yeni beliren bellek sürücüsünü
-         "şimdi takıldı" sayıyor. Uykudan/hazırda beklemeden dönüşte, USB yeniden tanınınca veya açılışta
-         sürücü LogonUI'den geç gelince ekran tuşa basmadan açılabilir. Öneri: Advise ve uyanmadan sonraki
-         birkaç saniyede gelen belleği takma sayma; aynı seri no'lu bellek en az ~2 sn yok olmuşsa say.
-         Uyku, hazırda bekleme ve açılışta gerçek donanımda dene.
+       - **Bellek takılı kalınca kendi kendine açılma (orta):** kodda düzeltildi (`InsertGate.h`): watcher
+         başladıktan ve her uykudan sonra 20 sn uyanık süre boyunca beliren bellek "takıldı" sayılmıyor,
+         perde bekleniyor. Uyku, saat farkından (`QueryUnbiasedInterruptTime` ile `GetTickCount64` / sistem
+         saati) anlaşılıyor. **Gerçek donanımda dene:** uyku, hazırda bekleme, hızlı başlatmalı ve soğuk açılış
+         (bellek takılı), Win+L'den 20 sn sonra takma (hemen giriş olmalı), trace'te "woke from sleep" satırı.
+         Bilinen sınır: açılışta bellek LogonUI'den 20 sn'den de geç bağlanırsa yine takılmış sayılır.
        - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
          Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
          Advise'dan sonraki ilk birkaç yüz ms'yi yok say.

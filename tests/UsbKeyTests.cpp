@@ -18,6 +18,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../src/shared/InsertGate.h"
 #include "../src/shared/Lang.h"
 #include "../src/shared/UsbKey.h"
 
@@ -43,6 +44,52 @@ namespace
                     static_cast<unsigned long>(hrGot), static_cast<unsigned long>(hrWant));
         }
         Check(hrGot == hrWant, pszName);
+    }
+
+    // A stick that shows up right after start-up or a sleep must not count
+    // as plugged in; one plugged in later does. Times are made up.
+    void TestInsertGate()
+    {
+        using usbkey::InsertGate;
+        const unsigned long long kHour = 3600000;
+        InsertGate gate;
+        unsigned long long awake = 50000, tick = 90000, sys = 13400000000000ULL;
+        gate.Start(awake, tick, sys);
+        Check(!gate.IsOpen(awake), L"insert gate: closed at start-up");
+        Check(!gate.IsOpen(awake + InsertGate::kGraceMs - 1), L"insert gate: closed just before the grace ends");
+
+        // Ordinary passes with a little clock drift: no sleep seen.
+        bool fJump = false;
+        for (int i = 0; i < 100; i++)
+        {
+            awake += 5000;
+            tick += 5000 + (i % 3) * 16;
+            sys += 5000 - (i % 2) * 15;
+            if (gate.Tick(awake, tick, sys))
+            {
+                fJump = true;
+            }
+        }
+        Check(!fJump, L"insert gate: clock drift is not a sleep");
+        Check(gate.IsOpen(awake), L"insert gate: open after the grace");
+
+        // Sleep: the awake clock stands still, the others move an hour.
+        tick += kHour;
+        sys += kHour;
+        awake += 100;
+        tick += 100;
+        sys += 100;
+        Check(gate.Tick(awake, tick, sys), L"insert gate: sleep is noticed");
+        Check(!gate.IsOpen(awake + 1000), L"insert gate: closed right after waking");
+        Check(gate.IsOpen(awake + InsertGate::kGraceMs), L"insert gate: open again after the grace");
+
+        // Hibernation seen only by the tick count, and a system clock set back.
+        InsertGate gate2;
+        const unsigned long long kSys = 10 * kHour;
+        gate2.Start(1000, 1000, kSys);
+        Check(gate2.Tick(2000, 2000 + kHour, kSys + 1000), L"insert gate: tick jump alone closes it");
+        Check(gate2.Tick(30000, 30000 + kHour, kSys + 29000 - kHour), L"insert gate: clock set back closes it");
+        Check(!gate2.IsOpen(30000 + 5000), L"insert gate: closed after a clock change");
     }
 
     // The language setting round-trips and wins over the Windows language.
@@ -409,6 +456,7 @@ int wmain()
     }
     wprintf(L"test user %s  SID %s\n", kTestUser, szSid);
 
+    TestInsertGate();
     TestLanguage();
     TestAccountKinds(szSid);
     TestKeyFile(szBase, szSid);
