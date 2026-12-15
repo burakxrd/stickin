@@ -123,6 +123,10 @@ namespace usbkey
     // Same checks as UnlockPassword without keeping the password.
     HRESULT CheckKey(_In_ PCWSTR pszSid);
 
+    // Same checks as UnlockPasswordFrom without keeping the password: S_OK
+    // if one of the given sticks holds this user's own key.
+    HRESULT CheckKeyFrom(_In_ PCWSTR pszSid, _In_reads_(cDrives) const UsbDrive* pDrives, DWORD cDrives);
+
     void FreePassword(_In_opt_ PWSTR pszPassword);
 
     // Marks a record as failed so it is never submitted again.

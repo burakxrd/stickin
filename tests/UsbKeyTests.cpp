@@ -21,6 +21,7 @@
 #include "../src/shared/DriveKind.h"
 #include "../src/shared/InsertGate.h"
 #include "../src/shared/Lang.h"
+#include "../src/shared/RetryGate.h"
 #include "../src/shared/UsbKey.h"
 
 #pragma comment(lib, "netapi32.lib")
@@ -64,6 +65,25 @@ namespace
         Check(ClassifyDrive(true, 3, true, true) == DriveKind::NotKeyDrive, L"drive kind: Windows on a USB disk is never offered");
         Check(ClassifyDrive(false, 4, true, true) == DriveKind::NotKeyDrive, L"drive kind: network drive is not offered");
         Check(ClassifyDrive(false, 5, true, true) == DriveKind::NotKeyDrive, L"drive kind: CD drive is not offered");
+    }
+
+    // After a failed logon from the key: only the user's own stick turns
+    // autologon back on, and event 102 is logged once per plug-in.
+    void TestRetryGate()
+    {
+        usbkey::RetryGate gate;
+        Check(!gate.IsSuppressed(), L"retry gate: autologon allowed at first");
+        Check(!gate.OnInsert(true), L"retry gate: plug-in without a failure changes nothing");
+        Check(gate.OnFailure(), L"retry gate: first failure is logged");
+        Check(gate.IsSuppressed(), L"retry gate: a failure turns autologon off");
+        Check(!gate.OnFailure(), L"retry gate: a manual retry that fails again is not logged again");
+        Check(!gate.OnInsert(false), L"retry gate: another user's stick or a copy does not turn autologon on");
+        Check(gate.IsSuppressed(), L"retry gate: still off after a foreign stick");
+        Check(!gate.OnFailure(), L"retry gate: no new log after a foreign stick");
+        Check(gate.OnInsert(true), L"retry gate: own stick turns autologon on again");
+        Check(!gate.IsSuppressed(), L"retry gate: on after the own stick");
+        Check(gate.OnFailure(), L"retry gate: next failure after the own stick is logged");
+        Check(!gate.OnFailure(), L"retry gate: and only once");
     }
 
     // A stick that shows up right after start-up or a sleep must not count
@@ -447,6 +467,18 @@ namespace
         usbkey::UsbDrive otherThenOriginal[] = { other.drive, a.drive };
         CheckHr(Unlock(pszSid, otherThenOriginal, 2, pszPassword), S_OK, L"another user's stick next to ours still opens");
 
+        // Which plugged-in stick counts as this user's own after a failed logon.
+        CheckHr(usbkey::CheckKeyFrom(pszSid, &a.drive, 1), S_OK, L"CheckKeyFrom: own stick");
+        CheckHr(usbkey::CheckKeyFrom(pszSid, &b.drive, 1), usbkey::E_USBKEY_MISMATCH, L"CheckKeyFrom: copy is not own");
+        CheckHr(usbkey::CheckKeyFrom(pszSid, &other.drive, 1), usbkey::E_USBKEY_OTHER_USER, L"CheckKeyFrom: another user's stick is not own");
+        usbkey::RetryGate gate;
+        gate.OnFailure();
+        gate.OnInsert(SUCCEEDED(usbkey::CheckKeyFrom(pszSid, &other.drive, 1)));
+        gate.OnInsert(SUCCEEDED(usbkey::CheckKeyFrom(pszSid, &b.drive, 1)));
+        Check(gate.IsSuppressed(), L"retry gate: another user's stick and a copy keep autologon off");
+        gate.OnInsert(SUCCEEDED(usbkey::CheckKeyFrom(pszSid, &a.drive, 1)));
+        Check(!gate.IsSuppressed(), L"retry gate: own stick turns autologon on");
+
         // Wrong-password protection.
         CheckHr(usbkey::BlockRecord(pszSid, recordId), S_OK, L"BlockRecord");
         Check(IsPrivateKey(L"SOFTWARE\\StickIn\\Blocked"), L"only SYSTEM and Administrators can read the Blocked list");
@@ -509,6 +541,7 @@ int wmain()
     wprintf(L"test user %s  SID %s\n", kTestUser, szSid);
 
     TestDriveKind();
+    TestRetryGate();
     TestInsertGate();
     TestLanguage();
     TestAccountKinds(szSid);

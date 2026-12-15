@@ -125,8 +125,9 @@ Zaman azsa yalnızca bunlar: 1, 2, 3, 4, 5, 8, 9. Biri başarısızsa diğer ad�
   Sonra B'yi çıkarıp yeniden tak. Ardından `ikinci` tile'ında giriş düğmesine birkaç kez bas.
 - Beklenen: A takılınca `ikinci` için yeni deneme yok (tile hata metnini korur). B yeniden takılınca bir
   deneme daha yapılır. Düğmeye basmak da deneme yapar ama olay 102 her takılış için en fazla bir kez yazılır.
-- Trace'te: A takılınca `RefreshStatus ... suppress=1` kalır; B yeniden takılınca `suppress=0` ve yeni
-  `ReportResult`.
+- Trace'te: A takılınca `C OnKeyInserted ... lifted=0` ve `RefreshStatus ... suppress=1` kalır; B yeniden
+  takılınca `lifted=1`, `suppress=0` ve yeni `ReportResult`. Düğmeyle tekrar başarısız olunca
+  `same failure again: event 102 already logged` görülür.
 - Olay günlüğünde: B'nin her takılışı için tek 102; A'nın takılması 102 yazdırmaz.
 - Bu dalın değişikliği (madde 4) için yazıldı. Bitince `net user ikinci /active:yes`.
 

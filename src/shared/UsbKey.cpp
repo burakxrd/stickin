@@ -1044,6 +1044,14 @@ HRESULT CheckKey(_In_ PCWSTR pszSid)
     return hr;
 }
 
+HRESULT CheckKeyFrom(_In_ PCWSTR pszSid, _In_reads_(cDrives) const UsbDrive* pDrives, DWORD cDrives)
+{
+    PWSTR pszPassword = nullptr;
+    HRESULT hr = UnlockPasswordFrom(pszSid, pDrives, cDrives, &pszPassword, nullptr);
+    FreePassword(pszPassword);
+    return hr;
+}
+
 void FreePassword(_In_opt_ PWSTR pszPassword)
 {
     if (pszPassword)
