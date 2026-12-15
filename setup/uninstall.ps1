@@ -172,7 +172,11 @@ try {
     Write-Step (T 'Files' 'Dosyalar')
     $target = Join-Path $System32 $DllName
     $oldDll = Join-Path $System32 $OldDllName
-    foreach ($file in @($target, "$target.old", $oldDll)) {
+    # Includes every old DLL that updates left (StickIn.dll.old, StickIn.dll.<time>.old).
+    $oldCopies = @(Get-ChildItem -LiteralPath $System32 -Filter "$DllName*.old" -File -ErrorAction SilentlyContinue |
+                   Where-Object { $_.Name -like "$DllName*.old" } |
+                   ForEach-Object { $_.FullName })
+    foreach ($file in @($target, $oldDll) + $oldCopies) {
         if (Test-Path -LiteralPath $file) {
             try {
                 Remove-Item -LiteralPath $file -Force
