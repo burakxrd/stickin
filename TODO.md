@@ -57,6 +57,19 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
            Önce Modern Standby'lı makinede trace ile ölç; sonra hangi güç bildirimiyle kapının kapanacağına karar ver.
        - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
          pencere kapanırsa 0 kalabiliyor.
+         **Kök neden (kodu okuyarak, 2026-12-15; Windows'ta doğrulanmadı):**
+         (a) `install.ps1` `Install-Provider`: `Remove-Item "$target.old" -ErrorAction SilentlyContinue`, LogonUI
+         eski `.old`'u hâlâ tutuyorsa sessizce başarısız olur. Ardından yeni DLL'in kopyası, yüklü `StickIn.dll`
+         yüzünden başarısız olur ve `Rename-Item $target -NewName StickIn.dll.old` hedef ad zaten var diye hata
+         atar; kurulum orada durur. Yani iki güncelleme arasında yeniden başlatılmazsa olur. Öneri: `.old` silinemezse
+         benzersiz bir ad (`StickIn.dll.<zaman>.old`) kullan ve kaldırma ile kurulum `StickIn.dll*.old` desenini
+         temizlesin (`uninstall.ps1` şu an yalnızca `$target.old`'u siliyor). [VM]'de: eski sürüm yüklüyken iki kez
+         üst üste güncelle.
+         (b) `New-RestorePointOnce`: sıklık 0'a çekilip `Checkpoint-Computer` (bir dakikaya kadar sürebilir) çalışırken
+         konsol penceresi kapatılırsa süreç sonlanır ve `finally` bloğu çalışmaz; ayar 0 kalır, Windows'un 24 saatte
+         bir geri yükleme noktası sınırı kalıcı olarak kalkar. Öneri: eski değeri değiştirmeden önce
+         `HKLM\SOFTWARE\StickIn`'e yaz, bir sonraki kurulum ya da kaldırma başında varsa geri koy ve sil. Kayıt
+         defteri davranışı değiştiği için VM'de denenmeden uygulanmadı.
 4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
        güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,

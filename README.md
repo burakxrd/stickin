@@ -141,6 +141,10 @@ Repo public olunca zip ve iki dosya için build provenance attestation da ekleni
 `gh attestation verify StickIn-vX.Y.Z-x64.zip -R burakxrd/stickin` ile dosyanın bu repodan, bu CI'da derlendiğini
 doğrulayabilir. Taslak elle yayınlanmadan kimse görmez. Etiketsiz derlemeler 0.0.0'dır.
 
+## Güvenlik açığı bildirme
+
+Açıkları herkese açık bir issue ile değil, gizli olarak bildir: `SECURITY.md`.
+
 ## Lisans
 
 MIT (`LICENSE`). Microsoft'un MIT lisanslı örneğinden türetilen kısımlar için `THIRD-PARTY-NOTICES.txt`.
