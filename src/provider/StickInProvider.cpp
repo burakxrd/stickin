@@ -165,7 +165,7 @@ HRESULT CStickInProvider::Advise(
         return E_OUTOFMEMORY;
     }
     pShared->cRef = 1; // the provider's reference
-    pShared->fKeyInserted = 0;
+    pShared->lKeyDrivesAdded = 0;
     pShared->pEvents = pcpe;
     pShared->upAdviseContext = upAdviseContext;
     pShared->fAutoLogonRequested = 0;
@@ -332,12 +332,22 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         DWORD dwMask = usbkey::KeyDriveMask();
         if (dwMask != dwWasMask)
         {
-            bool fAdded = (dwMask & ~dwWasMask) != 0;
+            DWORD dwAdded = dwMask & ~dwWasMask;
+            bool fAdded = dwAdded != 0;
             bool fPluggedIn = fAdded && gate.IsOpen(AwakeMs());
             dwWasMask = dwMask;
             Trace(L"W key drives 0x%lx %s", dwMask,
                   fPluggedIn ? L"(added)" : fAdded ? L"(added after start-up or wake: waits for the curtain)" : L"(removed)");
-            InterlockedExchange(&pShared->fKeyInserted, fPluggedIn ? 1 : 0);
+            // The letters tell each tile whether its own stick came back
+            // (see CStickInCredential::OnKeyInserted). Masks fit in 26 bits.
+            if (fPluggedIn)
+            {
+                InterlockedOr(&pShared->lKeyDrivesAdded, static_cast<LONG>(dwAdded));
+            }
+            else
+            {
+                InterlockedExchange(&pShared->lKeyDrivesAdded, 0);
+            }
             if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
                 pEvents->CredentialsChanged(pShared->upAdviseContext);
@@ -401,7 +411,8 @@ HRESULT CStickInProvider::GetCredentialCount(
     // Autologon here would skip the lock screen curtain, so only do it when
     // the key was just plugged in. A key that was already there is handled
     // by SetSelected once the curtain is lifted.
-    bool fJustInserted = _pWorker != nullptr && InterlockedExchange(&_pWorker->fKeyInserted, 0) != 0;
+    DWORD dwAdded = _pWorker != nullptr ? static_cast<DWORD>(InterlockedExchange(&_pWorker->lKeyDrivesAdded, 0)) : 0;
+    bool fJustInserted = dwAdded != 0;
     bool fRequested = _pWorker != nullptr && InterlockedExchange(&_pWorker->fAutoLogonRequested, 0) != 0;
 
     // Default to the tile whose user the plugged-in key belongs to.
@@ -411,7 +422,7 @@ HRESULT CStickInProvider::GetCredentialCount(
     {
         if (fJustInserted)
         {
-            _rgpCredentials[i]->OnKeyInserted();
+            _rgpCredentials[i]->OnKeyInserted(dwAdded);
         }
         if (_rgpCredentials[i]->CanAutoLogon() && !fCanAutoLogon)
         {

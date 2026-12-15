@@ -15,6 +15,7 @@
 #include "dll.h"
 #include "resource.h"
 #include "../shared/UsbKey.h"
+#include "../shared/RetryGate.h"
 
 // Implemented by the provider: asks LogonUI to re-enumerate and log on.
 struct IAutoLogonSink
@@ -100,16 +101,12 @@ public:
     HRESULT RefreshStatus();
 
     // True if the key is usable and no earlier attempt in this LogonUI
-    // session failed (see _fSuppressAutoLogon).
+    // session failed (see _retry).
     bool CanAutoLogon();
 
-    // The key was just plugged in: a deliberate retry, allow autologon again.
-    void OnKeyInserted()
-    {
-        _fSuppressAutoLogon = false;
-        _ntsLastFailure = 0;
-        _ntsLastFailureSub = 0;
-    }
+    // Key sticks were just plugged in (bit n = drive 'A'+n). If one of them
+    // is this user's own, that is a deliberate retry: allow autologon again.
+    void OnKeyInserted(DWORD dwAddedDrives);
 
     // The provider that owns this tile, or null once it lets go of it.
     void SetAutoLogonSink(_In_opt_ IAutoLogonSink* pSink) { _pAutoLogonSink = pSink; }
@@ -140,11 +137,12 @@ private:
     bool                                    _fRecordSubmitted;
     BYTE                                    _rgbSubmittedRecordId[usbkey::kRecordIdBytes];
 
-    // Any failed attempt turns autologon off until the key is replugged, so
-    // a locked/disabled/restricted account is not resubmitted in a loop.
-    bool                                    _fSuppressAutoLogon;
-    // Why the last logon from the key failed, for the status text (reset with
-    // _fSuppressAutoLogon when the key is replugged).
+    // Any failed attempt turns autologon off until this user's own key is
+    // replugged, so a locked/disabled/restricted account is not resubmitted
+    // in a loop; event 102 once per plug-in (see RetryGate.h).
+    usbkey::RetryGate                       _retry;
+    // Why the last logon from the key failed, for the status text (reset
+    // when the own key is replugged).
     NTSTATUS                                _ntsLastFailure;
     NTSTATUS                                _ntsLastFailureSub;
 

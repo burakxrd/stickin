@@ -91,6 +91,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\shared\UsbKey.h" />
+    <ClInclude Include="..\shared\DriveKind.h" />
     <ClInclude Include="..\shared\Lang.h" />
     <ClInclude Include="..\shared\EventLog.h" />
     <ClInclude Include="..\shared\Version.h" />

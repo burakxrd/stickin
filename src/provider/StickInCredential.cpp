@@ -132,7 +132,6 @@ CStickInCredential::CStickInCredential():
     _pCredProvCredentialEvents(nullptr),
     _fIsLocalUser(false),
     _fRecordSubmitted(false),
-    _fSuppressAutoLogon(false),
     _ntsLastFailure(STATUS_SUCCESS),
     _ntsLastFailureSub(STATUS_SUCCESS),
     _fMemBlocked(false),
@@ -358,15 +357,49 @@ HRESULT CStickInCredential::RefreshStatus()
 {
     HRESULT hrKey = _CheckKey(nullptr, nullptr);
     _LogKeyState(hrKey);
-    Trace(L"C RefreshStatus hr=0x%08lX suppress=%d", static_cast<unsigned long>(hrKey), _fSuppressAutoLogon ? 1 : 0);
-    _SetStatus((SUCCEEDED(hrKey) && _fSuppressAutoLogon) ? FailureMessage(_ntsLastFailure, _ntsLastFailureSub)
+    Trace(L"C RefreshStatus hr=0x%08lX suppress=%d", static_cast<unsigned long>(hrKey), _retry.IsSuppressed() ? 1 : 0);
+    _SetStatus((SUCCEEDED(hrKey) && _retry.IsSuppressed()) ? FailureMessage(_ntsLastFailure, _ntsLastFailureSub)
                                                           : StatusMessage(hrKey));
     return hrKey;
 }
 
 bool CStickInCredential::CanAutoLogon()
 {
-    return SUCCEEDED(RefreshStatus()) && !_fSuppressAutoLogon;
+    return SUCCEEDED(RefreshStatus()) && !_retry.IsSuppressed();
+}
+
+void CStickInCredential::OnKeyInserted(DWORD dwAddedDrives)
+{
+    // Not suppressed: nothing to lift, no need to read the sticks.
+    if (!_retry.IsSuppressed() || _pszUserSid == nullptr || dwAddedDrives == 0)
+    {
+        return;
+    }
+    // Only the sticks that were just plugged in count: one with another
+    // user's key, or a copy, does not lift this tile's suppression.
+    usbkey::UsbDrive drives[26];
+    DWORD cDrives = usbkey::FindKeyDrives(drives, ARRAYSIZE(drives));
+    DWORD cAdded = 0;
+    for (DWORD i = 0; i < cDrives; i++)
+    {
+        DWORD dwLetter = static_cast<DWORD>(drives[i].szRoot[0] - L'A');
+        if (dwLetter < 26 && (dwAddedDrives & (1u << dwLetter)))
+        {
+            if (cAdded != i)
+            {
+                drives[cAdded] = drives[i];
+            }
+            cAdded++;
+        }
+    }
+    HRESULT hr = cAdded ? usbkey::CheckKeyFrom(_pszUserSid, drives, cAdded) : usbkey::E_USBKEY_NO_DEVICE;
+    bool fLifted = _retry.OnInsert(SUCCEEDED(hr));
+    if (fLifted)
+    {
+        _ntsLastFailure = STATUS_SUCCESS;
+        _ntsLastFailureSub = STATUS_SUCCESS;
+    }
+    Trace(L"C OnKeyInserted added=0x%lx own hr=0x%08lX lifted=%d", dwAddedDrives, static_cast<unsigned long>(hr), fLifted ? 1 : 0);
 }
 
 // LogonUI selects the tile once behind the lock screen curtain and again when
@@ -628,6 +661,12 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
     // A Microsoft account may report a wrong password as STATUS_WRONG_PASSWORD.
     bool fWrongPassword = ntsStatus == STATUS_LOGON_FAILURE || ntsStatus == STATUS_WRONG_PASSWORD;
 
+    // Whatever the reason, do not auto-submit again until this user's own
+    // key is replugged. Event 102 only for the first failure since then: a
+    // press of the tile's button that fails the same way is not logged again.
+    bool fFailure = fSubmitted && ntsStatus != STATUS_SUCCESS;
+    bool fLogFailure = fFailure && _retry.OnFailure();
+
     if (fSubmitted)
     {
         if (ntsStatus == STATUS_SUCCESS)
@@ -638,18 +677,20 @@ HRESULT CStickInCredential::ReportResult(NTSTATUS ntsStatus,
         {
             eventlog::Report(MSG_KEY_BLOCKED, _pszUserSid, _szLogName);
         }
-        else
+        else if (fLogFailure)
         {
             WCHAR szStatus[16];
             StringCchPrintfW(szStatus, ARRAYSIZE(szStatus), L"0x%08lX", static_cast<unsigned long>(ntsStatus));
             eventlog::Report(MSG_KEY_LOGON_FAILED, _pszUserSid, _szLogName, szStatus);
         }
+        else
+        {
+            Trace(L"C ReportResult same failure again: event 102 already logged for this plug-in");
+        }
     }
 
-    if (fSubmitted && ntsStatus != STATUS_SUCCESS)
+    if (fFailure)
     {
-        // Whatever the reason, do not auto-submit again until the key is replugged.
-        _fSuppressAutoLogon = true;
         _ntsLastFailure = ntsStatus;
         _ntsLastFailureSub = ntsSubstatus;
     }

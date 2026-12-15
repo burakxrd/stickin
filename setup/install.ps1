@@ -196,12 +196,21 @@ function Install-Provider {
     $target = Join-Path $System32 $DllName
     if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
 
-    Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
+    # Old DLLs from earlier updates (StickIn.dll.old, StickIn.dll.<time>.old). One that the
+    # sign-in screen still holds cannot be deleted; it goes at a later install after a restart.
+    Get-ChildItem -LiteralPath $System32 -Filter "$DllName*.old" -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "$DllName*.old" } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
     try {
         Copy-Item -LiteralPath $source -Destination $target -Force
     } catch {
         # The sign-in screen may still hold the old DLL; a loaded DLL can be renamed.
-        Rename-Item -LiteralPath $target -NewName "$DllName.old"
+        # If an older .old is still held too (two updates without a restart), use a name with the time.
+        $oldName = "$DllName.old"
+        if (Test-Path -LiteralPath (Join-Path $System32 $oldName)) {
+            $oldName = "$DllName.$(Get-Date -Format 'yyyyMMddHHmmssfff').old"
+        }
+        Rename-Item -LiteralPath $target -NewName $oldName
         Copy-Item -LiteralPath $source -Destination $target -Force
     }
     Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)
