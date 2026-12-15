@@ -18,6 +18,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../src/shared/DriveKind.h"
 #include "../src/shared/InsertGate.h"
 #include "../src/shared/Lang.h"
 #include "../src/shared/UsbKey.h"
@@ -44,6 +45,25 @@ namespace
                     static_cast<unsigned long>(hrGot), static_cast<unsigned long>(hrWant));
         }
         Check(hrGot == hrWant, pszName);
+    }
+
+    // Which drives the key tool offers, and which it warns about. Types are
+    // GetDriveTypeW values: 2 removable, 3 fixed, 4 network, 5 CD.
+    void TestDriveKind()
+    {
+        using usbkey::ClassifyDrive;
+        using usbkey::DriveKind;
+        Check(ClassifyDrive(false, 2, true, true) == DriveKind::UsbStick, L"drive kind: removable USB stick");
+        Check(ClassifyDrive(false, 3, true, true) == DriveKind::UsbStick, L"drive kind: USB disk that Windows calls fixed");
+        Check(ClassifyDrive(false, 2, true, false) == DriveKind::RemovableNotUsb, L"drive kind: built-in card reader gets a warning");
+        Check(ClassifyDrive(false, 2, false, false) == DriveKind::RemovableNotUsb, L"drive kind: removable with unknown bus gets a warning");
+        Check(ClassifyDrive(false, 2, false, true) == DriveKind::RemovableNotUsb, L"drive kind: a failed query is not trusted as USB");
+        Check(ClassifyDrive(false, 3, true, false) == DriveKind::NotKeyDrive, L"drive kind: internal disk is not offered");
+        Check(ClassifyDrive(false, 3, false, false) == DriveKind::NotKeyDrive, L"drive kind: fixed disk with unknown bus is not offered");
+        Check(ClassifyDrive(true, 2, true, true) == DriveKind::NotKeyDrive, L"drive kind: the Windows drive is never offered");
+        Check(ClassifyDrive(true, 3, true, true) == DriveKind::NotKeyDrive, L"drive kind: Windows on a USB disk is never offered");
+        Check(ClassifyDrive(false, 4, true, true) == DriveKind::NotKeyDrive, L"drive kind: network drive is not offered");
+        Check(ClassifyDrive(false, 5, true, true) == DriveKind::NotKeyDrive, L"drive kind: CD drive is not offered");
     }
 
     // A stick that shows up right after start-up or a sleep must not count
@@ -488,6 +508,7 @@ int wmain()
     }
     wprintf(L"test user %s  SID %s\n", kTestUser, szSid);
 
+    TestDriveKind();
     TestInsertGate();
     TestLanguage();
     TestAccountKinds(szSid);

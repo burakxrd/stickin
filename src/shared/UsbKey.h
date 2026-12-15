@@ -65,9 +65,11 @@ namespace usbkey
     {
         WCHAR szRoot[MAX_PATH];             // L"E:\\" (tests use a folder path)
         WCHAR szSerial[kMaxSerialChars];    // empty if the device reports none
+        bool  fNotUsb = false;              // removable, but not on the USB bus (see DriveKind.h)
     };
 
     // Lists removable drives and USB-attached fixed drives, at most cMax.
+    // fNotUsb marks removable drives that are not on the USB bus.
     DWORD EnumerateUsbDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax);
 
     // Reads the storage device's hardware serial number for a drive root.

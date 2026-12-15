@@ -219,7 +219,7 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
 - Yap: Anahtarlı belleği sırayla hub üstünden, USB-C adaptörle takıp Win+L ile dene. Dahili SD kart
   okuyucusu olan bir dizüstünde kartı tak, `StickInKey.exe` → `[1]`.
 - Beklenen: Hub ve adaptörle giriş çalışır. Kart okuyucu listede "USB değil" notuyla görünür, seçince uyarı
-  ve onay sorusu çıkar. Bazı dahili okuyucular içeriden USB'ye bağlıdır; o zaman uyarı çıkmaz, sonucu yaz.
+  ve onay sorusu çıkar; "Hayır" denirse anahtar yazılmaz. Bazı dahili okuyucular içeriden USB'ye bağlıdır; o zaman uyarı çıkmaz, sonucu yaz.
 - Trace'te: kart okuyucu dahili ve USB değilse provider yine dener (davranış değişmedi).
 
 ### 25. [DONANIM] G/Ç'de bekleten aygıt (N3, yalnızca gözlem)

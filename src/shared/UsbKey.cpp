@@ -1,6 +1,7 @@
 // See UsbKey.h for the design.
 
 #include "UsbKey.h"
+#include "DriveKind.h"
 
 #include <winioctl.h>
 #include <bcrypt.h>
@@ -201,8 +202,15 @@ namespace
                (szWindows[0] | 0x20) == (pszRoot[0] | 0x20);
     }
 
-    bool IsUsbDrive(PCWSTR pszRoot, PWSTR pszSerial, DWORD cchSerial)
+    static_assert(kDriveTypeRemovable == static_cast<unsigned>(DRIVE_REMOVABLE), "DriveKind.h must match GetDriveTypeW");
+    static_assert(kDriveTypeFixed == static_cast<unsigned>(DRIVE_FIXED), "DriveKind.h must match GetDriveTypeW");
+
+    // True for removable drives and USB-attached fixed drives (the serial may
+    // be empty if the query failed). *pfNotUsb: removable, but not USB.
+    bool IsUsbDrive(PCWSTR pszRoot, PWSTR pszSerial, DWORD cchSerial, bool* pfNotUsb)
     {
+        *pfNotUsb = false;
+        pszSerial[0] = L'\0';
         if (IsWindowsVolume(pszRoot))
         {
             return false;
@@ -212,13 +220,11 @@ namespace
         {
             return false;
         }
-        STORAGE_BUS_TYPE bus;
+        STORAGE_BUS_TYPE bus = BusTypeUnknown;
         HRESULT hr = QueryStorage(pszRoot, &bus, pszSerial, cchSerial);
-        if (type == DRIVE_REMOVABLE)
-        {
-            return true; // serial may be empty if the query failed
-        }
-        return SUCCEEDED(hr) && bus == BusTypeUsb;
+        DriveKind kind = ClassifyDrive(false, type, SUCCEEDED(hr), bus == BusTypeUsb);
+        *pfNotUsb = kind == DriveKind::RemovableNotUsb;
+        return kind != DriveKind::NotKeyDrive;
     }
 
     HRESULT HmacSha256(const BYTE* pKey, DWORD cbKey, const BYTE* const* ppParts, const DWORD* pcbParts, DWORD cParts, BYTE out[32])
@@ -533,7 +539,7 @@ DWORD EnumerateUsbDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
         d.szRoot[1] = L':';
         d.szRoot[2] = L'\\';
         d.szRoot[3] = L'\0';
-        if (IsUsbDrive(d.szRoot, d.szSerial, ARRAYSIZE(d.szSerial)))
+        if (IsUsbDrive(d.szRoot, d.szSerial, ARRAYSIZE(d.szSerial), &d.fNotUsb))
         {
             cFound++;
         }
@@ -575,11 +581,13 @@ DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
             continue;
         }
         WCHAR szSerial[kMaxSerialChars];
-        if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial)))
+        bool fNotUsb;
+        if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial), &fNotUsb))
         {
             UsbDrive& d = pDrives[cFound++];
             StringCchCopyW(d.szRoot, ARRAYSIZE(d.szRoot), szRoot);
             StringCchCopyW(d.szSerial, ARRAYSIZE(d.szSerial), szSerial);
+            d.fNotUsb = fNotUsb;
         }
     }
     return cFound;

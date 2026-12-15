@@ -203,6 +203,11 @@ namespace
         return hr;
     }
 
+    bool AskYesNo(PCWSTR pszQuestion);
+
+    // Lists the USB drives and lets the user pick one. A removable drive that
+    // is not on USB (a built-in card reader, for example) gets a warning and
+    // needs a yes.
     bool SelectUsbDrive(_Out_ usbkey::UsbDrive* pDrive)
     {
         usbkey::UsbDrive drives[26];
@@ -217,8 +222,9 @@ namespace
         wprintf(Tx(L"\nUSB sticks:\n", L"\nUSB bellekler:\n"));
         for (DWORD i = 0; i < cDrives; i++)
         {
-            wprintf(Tx(L" [%lu] %s  serial: %s\n", L" [%lu] %s  seri no: %s\n"), i + 1, drives[i].szRoot,
-                    drives[i].szSerial[0] ? drives[i].szSerial : Tx(L"(none)", L"(yok)"));
+            wprintf(Tx(L" [%lu] %s  serial: %s%s\n", L" [%lu] %s  seri no: %s%s\n"), i + 1, drives[i].szRoot,
+                    drives[i].szSerial[0] ? drives[i].szSerial : Tx(L"(none)", L"(yok)"),
+                    drives[i].fNotUsb ? Tx(L"  (not USB)", L"  (USB değil)") : L"");
         }
 
         for (;;)
@@ -240,6 +246,17 @@ namespace
                                L"HATA: Bu belleğin seri numarası yok, anahtar için gerekli.\n"
                                L"Başka bir USB bellek kullanın.\n"));
                     return false;
+                }
+                if (pDrive->fNotUsb)
+                {
+                    wprintf(Tx(L"\nWARNING: %s is not on USB. It may be a card reader built into this PC.\n"
+                               L"StickIn is made for USB sticks and has not been tested with other drives.\n",
+                               L"\nUYARI: %s USB'de değil. Bu bilgisayara takılı bir kart okuyucu olabilir.\n"
+                               L"StickIn USB bellekler için yapıldı, başka sürücülerle denenmedi.\n"), pDrive->szRoot);
+                    if (!AskYesNo(Tx(L"Put the key on it anyway?", L"Anahtar yine de buna yazılsın mı?")))
+                    {
+                        return false;
+                    }
                 }
                 return true;
             }
