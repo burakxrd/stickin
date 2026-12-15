@@ -247,6 +247,33 @@ namespace
         return fPrivate;
     }
 
+    // True if the file's ACL is protected and gives nothing to Users,
+    // Authenticated Users or Everyone.
+    bool IsPrivateFile(PCWSTR pszPath)
+    {
+        static BYTE sd[4096];
+        DWORD cb = 0;
+        PWSTR pszSddl = nullptr;
+        if (!GetFileSecurityW(pszPath, DACL_SECURITY_INFORMATION, sd, sizeof(sd), &cb) ||
+            !ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &pszSddl, nullptr))
+        {
+            return false;
+        }
+        bool fPrivate = wcsncmp(pszSddl, L"D:P", 3) == 0 &&
+                        wcsstr(pszSddl, L";BU)") == nullptr &&
+                        wcsstr(pszSddl, L";AU)") == nullptr &&
+                        wcsstr(pszSddl, L";WD)") == nullptr;
+        LocalFree(pszSddl);
+        return fPrivate;
+    }
+
+    // True if the Blocked list has an entry for this SID.
+    bool HasBlockEntry(PCWSTR pszSid)
+    {
+        return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\StickIn\\Blocked", pszSid, RRF_RT_ANY | RRF_SUBKEY_WOW6464KEY,
+                            nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+    }
+
     // Unlocks from the given sticks and compares the password.
     HRESULT Unlock(PCWSTR pszSid, const usbkey::UsbDrive* pDrives, DWORD cDrives,
                    PCWSTR pszWant, BYTE* pRecordId = nullptr)
@@ -297,6 +324,9 @@ namespace
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), S_OK, L"read key file back");
         Check(wcscmp(read.szSid, pszSid) == 0 && memcmp(read.token, key.token, sizeof(key.token)) == 0,
               L"key file round trip keeps SID and token");
+        WCHAR szKeyPath[MAX_PATH];
+        StringCchPrintfW(szKeyPath, ARRAYSIZE(szKeyPath), L"%s%s", stick.drive.szRoot, usbkey::kKeyFileName);
+        Check(IsPrivateFile(szKeyPath), L"on NTFS only SYSTEM and Administrators can read the key file");
 
         usbkey::KeyFile key2;
         usbkey::NewKey(pszSid, &key2);
@@ -424,7 +454,9 @@ namespace
         CheckHr(usbkey::StoreRecord(newKey, a.drive.szSerial, szLong), S_OK, L"password at the limit is stored");
         CheckHr(Unlock(pszSid, &a.drive, 1, szLong), S_OK, L"password at the limit round trips");
 
+        CheckHr(usbkey::BlockRecord(pszSid, recordId), S_OK, L"BlockRecord before DeleteRecord");
         CheckHr(usbkey::DeleteRecord(pszSid), S_OK, L"DeleteRecord");
+        Check(!HasBlockEntry(pszSid), L"DeleteRecord clears the block once the record is gone");
         Check(!usbkey::IsEnrolled(pszSid), L"not enrolled after DeleteRecord");
         Check(!IsNoted(pszSid), L"DeleteRecord drops the note");
         CheckHr(Unlock(pszSid, &a.drive, 1, szLong), usbkey::E_USBKEY_NOT_ENROLLED, L"deleted record is NOT_ENROLLED");

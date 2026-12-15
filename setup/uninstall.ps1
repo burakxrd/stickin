@@ -43,6 +43,62 @@ function Test-AdminOwned([string]$Path) {
     return $owner -in 'S-1-5-18', 'S-1-5-32-544'
 }
 
+# Names of the accounts, other than SYSTEM, Administrators, TrustedInstaller
+# and the account running this script, that could change or replace Path.
+# This script runs as administrator and copies StickIn.dll into System32 and
+# runs StickInKey.exe from its own folder: if another user can change those
+# files while it runs (a folder under C:\, a shared folder, a FAT stick), that
+# user's code would run as SYSTEM on the sign-in screen.
+function Get-UntrustedWriters([string]$Path, [bool]$Ancestor = $false) {
+    $trusted = @('S-1-5-18', 'S-1-5-32-544',
+                 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+                 [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    # Write data, append data / add folder, write extended attributes, delete
+    # child, write attributes, delete, change permissions, take ownership,
+    # GENERIC_WRITE, GENERIC_ALL. For a parent folder only the rights that let
+    # someone rename or replace what is below it count.
+    $mask = 0x50000000 -bor 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
+    if ($Ancestor) { $mask = 0x10000000 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 }
+    $names = @()
+    try {
+        $acl = Get-Acl -LiteralPath $Path
+    } catch {
+        return @((T 'unknown (the permissions could not be read)' 'bilinmiyor (izinler okunamadı)'))
+    }
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if ($null -eq $owner) { $names += (T 'unknown owner' 'bilinmeyen sahip') }
+    elseif ($owner.Value -notin $trusted) { $names += $acl.Owner }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if (([int64]$rule.FileSystemRights -band $mask) -eq 0) { continue }
+        if ($rule.IdentityReference.Value -in $trusted) { continue }
+        try { $names += $rule.IdentityReference.Translate([Security.Principal.NTAccount]).Value }
+        catch { $names += $rule.IdentityReference.Value }
+    }
+    return @($names | Select-Object -Unique)
+}
+
+# Stops unless only this account and administrators can change the setup
+# folder, the given files in it, and the folders above it.
+function Assert-PackageFolderSafe([string[]]$Files) {
+    $found = @()
+    foreach ($p in @($Here) + @($Files | ForEach-Object { Join-Path $Here $_ })) {
+        if (Test-Path -LiteralPath $p) { $found += Get-UntrustedWriters $p }
+    }
+    $parent = Split-Path -Parent $Here
+    $previous = $Here
+    while ($parent -and $parent -ne $previous) {
+        $found += Get-UntrustedWriters $parent $true
+        $previous = $parent
+        $parent = Split-Path -Parent $parent
+    }
+    $found = @($found | Select-Object -Unique)
+    if ($found.Count -gt 0) {
+        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). Takgir klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
+    }
+}
+
 
 # Removes C:\ProgramData\StickIn without following links and without a
 # recursive delete: if a standard user put folders or links in it, a
@@ -81,6 +137,7 @@ try {
 
     Write-Step (T 'Stored passwords' 'Saklanan parolalar')
     $tool = Join-Path $Here 'StickInKey.exe'
+    if (Test-Path -LiteralPath $tool) { Assert-PackageFolderSafe @('StickInKey.exe') }
     $removedAll = $false
     if (Test-Path -LiteralPath $tool) {
         & $tool --remove-all
@@ -96,10 +153,14 @@ try {
             if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse -Force }
         }
     }
-    if (Test-Path -LiteralPath "$StateKey\Blocked") { Remove-Item -LiteralPath "$StateKey\Blocked" -Recurse -Force }
-    # The list of enrolled accounts goes once every record is gone; if some
-    # could not be removed, it stays so a later --remove-all still finds them.
-    if ($removedAll -and (Test-Path -LiteralPath "$StateKey\Enrolled")) { Remove-Item -LiteralPath "$StateKey\Enrolled" -Recurse -Force }
+    # The lists of enrolled and blocked accounts go once every record is gone;
+    # if some could not be removed, they stay: a later --remove-all still finds
+    # the records, and a record blocked after a wrong password stays blocked.
+    if ($removedAll) {
+        foreach ($list in @("$StateKey\Enrolled", "$StateKey\Blocked")) {
+            if (Test-Path -LiteralPath $list) { Remove-Item -LiteralPath $list -Recurse -Force }
+        }
+    }
     Remove-ItemProperty -LiteralPath $StateKey -Name Trace -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $LogKey) {
         # The log goes with the DLL that holds its messages.
@@ -121,8 +182,12 @@ try {
         }
     }
     Remove-TraceDir
-    Write-Ok (T 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.' 'Bitti. USB bellekteki winlogin.key dosyası artık işe yaramaz, silebilirsiniz.')
-    exit 0
+    if ($removedAll) {
+        Write-Ok (T 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.' 'Bitti. USB bellekteki winlogin.key dosyası artık işe yaramaz, silebilirsiniz.')
+        exit 0
+    }
+    Write-Warn (T 'The sign-in option is removed, but stored passwords are still on this PC. If StickIn is installed again, the USB key works again. Run "StickInKey.exe --remove-all" as administrator to remove them, or change the passwords.' 'Oturum açma seçeneği kaldırıldı ama saklanan parolalar hâlâ bu bilgisayarda. Takgir yeniden kurulursa USB anahtar yine çalışır. Silmek için yönetici olarak "StickInKey.exe --remove-all" çalıştırın veya parolaları değiştirin.')
+    exit 1
 } catch {
     Write-Host ''
     Write-Host ((T "Uninstall failed: {0}" "Kaldırma başarısız: {0}") -f $_.Exception.Message) -ForegroundColor Red

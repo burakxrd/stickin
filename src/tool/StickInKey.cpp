@@ -679,7 +679,13 @@ namespace
                                     pUsers[i].usri0_name, static_cast<unsigned long>(hr));
                         }
                     }
-                    usbkey::ClearBlock(pszSid);
+                    else
+                    {
+                        // No record: a leftover block entry is dropped. When a
+                        // record exists, DeleteRecord drops it only once the
+                        // record is really gone.
+                        usbkey::ClearBlock(pszSid);
+                    }
                     LocalFree(pszSid);
                 }
             }

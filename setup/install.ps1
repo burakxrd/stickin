@@ -50,6 +50,62 @@ function Test-AdminOwned([string]$Path) {
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
     return $owner -in 'S-1-5-18', 'S-1-5-32-544'
 }
+
+# Names of the accounts, other than SYSTEM, Administrators, TrustedInstaller
+# and the account running this script, that could change or replace Path.
+# This script runs as administrator and copies StickIn.dll into System32 and
+# runs StickInKey.exe from its own folder: if another user can change those
+# files while it runs (a folder under C:\, a shared folder, a FAT stick), that
+# user's code would run as SYSTEM on the sign-in screen.
+function Get-UntrustedWriters([string]$Path, [bool]$Ancestor = $false) {
+    $trusted = @('S-1-5-18', 'S-1-5-32-544',
+                 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+                 [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    # Write data, append data / add folder, write extended attributes, delete
+    # child, write attributes, delete, change permissions, take ownership,
+    # GENERIC_WRITE, GENERIC_ALL. For a parent folder only the rights that let
+    # someone rename or replace what is below it count.
+    $mask = 0x50000000 -bor 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
+    if ($Ancestor) { $mask = 0x10000000 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 }
+    $names = @()
+    try {
+        $acl = Get-Acl -LiteralPath $Path
+    } catch {
+        return @((T 'unknown (the permissions could not be read)' 'bilinmiyor (izinler okunamadı)'))
+    }
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if ($null -eq $owner) { $names += (T 'unknown owner' 'bilinmeyen sahip') }
+    elseif ($owner.Value -notin $trusted) { $names += $acl.Owner }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if (([int64]$rule.FileSystemRights -band $mask) -eq 0) { continue }
+        if ($rule.IdentityReference.Value -in $trusted) { continue }
+        try { $names += $rule.IdentityReference.Translate([Security.Principal.NTAccount]).Value }
+        catch { $names += $rule.IdentityReference.Value }
+    }
+    return @($names | Select-Object -Unique)
+}
+
+# Stops unless only this account and administrators can change the setup
+# folder, the given files in it, and the folders above it.
+function Assert-PackageFolderSafe([string[]]$Files) {
+    $found = @()
+    foreach ($p in @($Here) + @($Files | ForEach-Object { Join-Path $Here $_ })) {
+        if (Test-Path -LiteralPath $p) { $found += Get-UntrustedWriters $p }
+    }
+    $parent = Split-Path -Parent $Here
+    $previous = $Here
+    while ($parent -and $parent -ne $previous) {
+        $found += Get-UntrustedWriters $parent $true
+        $previous = $parent
+        $parent = Split-Path -Parent $parent
+    }
+    $found = @($found | Select-Object -Unique)
+    if ($found.Count -gt 0) {
+        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). Takgir klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
+    }
+}
 function Write-Info([string]$Text) { Write-Host "   $Text" }
 
 # Yes/no question; Enter takes the default.
@@ -220,6 +276,8 @@ try {
     if (Test-Path -LiteralPath $dllPath) { $title += ' ' + (Get-Item -LiteralPath $dllPath).VersionInfo.ProductVersion }
     Write-Host $title -ForegroundColor White
     Write-Host ('-' * $title.Length)
+
+    Assert-PackageFolderSafe @($DllName, 'StickInKey.exe')
 
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw (T 'This build is for 64-bit Windows only.' 'Bu sürüm sadece 64 bit Windows içindir.')

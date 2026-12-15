@@ -6,9 +6,12 @@
 
 Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam audit 1.0'ın şartı.
 
-1. [ ] **Tam güvenlik audit'i** (`security-audit` skill, `standard` profil). Microsoft örneğinin fork'u gibi:
+1. [x] **Tam güvenlik audit'i** (`security-audit` skill, `standard` profil). Microsoft örneğinin fork'u gibi:
        kapsam StickIn'in eklediği ve değiştirdiği kod. Önceki odaklı incelemenin bulguları ve düzeltmeleri
        (3ad04f9, 974d2eb) README'de; audit bunları yeniden doğrulasın.
+       **Yapıldı (2026-12-15, 7260746):** doğrulanmış açık yok; önceki düzeltmelerin hepsi yerinde. Windows'ta
+       denenmesi gereken 6 aday çıktı (N1-N6). Rapor repo dışında: `~/security-audit-skill/stickin/run-1/`.
+       Windows'suz düzeltilebilen dördü `security-audit-2` branch'inde (bkz. madde 3), ikisi açık.
 2. [ ] **Ertelenen inceleme bulguları:**
        - Anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde: durumu watcher thread'de önbelleğe al
          (G/Ç'de bekleten aygıt kilit ekranını dondurmasın).
@@ -38,7 +41,20 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        - Tool dahili SD kart okuyucu gibi kalıcı `DRIVE_REMOVABLE` sürücüleri listeliyor: sabit/USB dışı
          sürücüde uyarı ve onay.
        - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
-         izleme açılmaz).
+         izleme açılmaz). **Yapıldı (`security-audit-2`, N6):** `FOLDERID_ProgramData`; klasör handle'ı
+         silme paylaşımı olmadan açık tutuluyor, dosyanın gerçek yolu klasörünkiyle karşılaştırılıyor.
+       - **Audit 2026-12-15, düzeltildi (`security-audit-2`), VM'de dene:**
+         - N1: kurulum ve kaldırma, paket klasörünü (ve üstündeki klasörleri) başka hesaplar değiştirebiliyorsa
+           durur. Dene: `C:\Paket` (Authenticated Users değiştirebilir) reddedilmeli, İndirilenler geçmeli, FAT
+           bellekten kurulum reddedilmeli. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 7).
+         - N2: kayıt silinemezse blok kaldırılmıyor; kaldırma `--remove-all` başarısızsa Blocked/Enrolled
+           listelerini bırakıyor ve "anahtar işe yaramaz" yerine parolaların hâlâ durduğunu söylüyor.
+         - N5: `winlogin.key` NTFS'te yalnız SYSTEM ve Administrators okuyabilecek ACL ile yazılıyor (FAT'ta etkisiz).
+           Dene: NTFS bellekte başka bir standart kullanıcı dosyayı okuyamamalı, giriş yine çalışmalı.
+       - **Audit 2026-12-15, açık (davranışı VM'de görmeden düzeltilmez):**
+         - N3: UI thread'inde zaman aşımsız USB G/Ç (yukarıdaki ilk ertelenen madde ile aynı kök).
+         - N4: `InsertGate` Modern Standby'ı fark etmeyebilir (S0'da `QueryUnbiasedInterruptTime` ilerliyorsa).
+           Önce Modern Standby'lı makinede trace ile ölç; sonra hangi güç bildirimiyle kapının kapanacağına karar ver.
        - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
          pencere kapanırsa 0 kalabiliyor.
 4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken

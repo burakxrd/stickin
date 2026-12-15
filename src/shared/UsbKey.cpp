@@ -706,8 +706,19 @@ HRESULT WriteKeyFileTemp(_In_ PCWSTR pszRoot, _In_ const KeyFile& key)
     // (DeleteFile removes a link, not its target). CREATE_NEW then makes a
     // new plain file, so the token is never written through a link.
     DeleteFileW(szPath);
-    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+    // On NTFS the file gets a protected ACL for SYSTEM (the sign-in screen) and
+    // Administrators (this tool) only, so other users signed in on this PC
+    // cannot read the token. FAT and exFAT sticks have no ACLs and ignore it.
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, FALSE };
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)", SDDL_REVISION_1,
+                                                              &sa.lpSecurityDescriptor, nullptr))
+    {
+        SecureZeroMemory(buf, sizeof(buf));
+        return HrLastError();
+    }
+    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, &sa, CREATE_NEW,
                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    LocalFree(sa.lpSecurityDescriptor);
     if (h == INVALID_HANDLE_VALUE)
     {
         hr = HrLastError();
@@ -835,11 +846,14 @@ HRESULT DeleteRecord(_In_ PCWSTR pszSid)
     {
         hr = S_OK;
     }
+    // The block list is cleared only once the record is really gone: a record
+    // that could not be deleted keeps its block, so a stale password it holds
+    // is not tried again.
     if (SUCCEEDED(hr))
     {
         ForgetEnrolled(pszSid);
+        ClearBlock(pszSid);
     }
-    ClearBlock(pszSid);
     return hr;
 }
 
