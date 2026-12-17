@@ -1,0 +1,32 @@
+# Changelog
+
+## [0.1.0-beta] - unreleased
+
+First public beta. Tested in Windows 10 22H2 and Windows 11 virtual machines; results of the latest test
+round are in `docs/VM_TEST.md`.
+
+### Added
+
+- Sign in to Windows with a USB stick: plug it in at the lock screen and you are signed in, or lift the lock
+  screen with the stick plugged in.
+- `StickInKey.exe` makes, tests and removes keys for local and password-protected Microsoft accounts, in
+  English and Turkish (Takgir).
+- `Install.cmd` makes a restore point once per PC, installs and registers the sign-in option;
+  `Uninstall.cmd` removes it with every stored password.
+- Own Windows event log ("StickIn") for sign-ins, blocks, copies and key changes.
+- Optional trace log for troubleshooting (`HKLM\SOFTWARE\StickIn\Trace`).
+
+### Security
+
+- The stick holds no password, only a random key file. The password is stored in LSA private data,
+  encrypted with AES-256-GCM under a key bound to the stick's hardware serial number and the user's SID.
+- A copied key file on another stick does not work.
+- A wrong stored password is tried once, then the key is turned off (no account lockout).
+- A stick that is already plugged in after start-up or sleep waits until you lift the lock screen.
+- The installer refuses a package folder that other accounts can change.
+- On NTFS sticks the key file can only be read by SYSTEM and administrators.
+- Release binaries are built with ASLR, DEP, Control Flow Guard and CET shadow stack compatibility.
+
+### Known limits
+
+See "Threat model" in `README.md` and the open items in `TODO.md`.

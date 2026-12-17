@@ -89,6 +89,8 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        yazıldı, Türkçe README `README.tr.md` oldu. Açık: repo herkese açılınca private vulnerability reporting'i açmak,
        "yeni sürüm var" kontrolü, kod imzalama kararı.
 8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
+       Kontrol listesi: `docs/RELEASE.md` (kararlar, test sonuçları, birleştirme sırası, etiket). Sürüm notu
+       `CHANGELOG.md`; test sonuçları `docs/VM_TEST.md` sonundaki tabloya yazılır.
 
 ## Yapıldı (usb-key-v2)
 

@@ -50,8 +50,9 @@ plus a small tool, `StickInKey.exe`, that makes the key. In the Turkish interfac
 
 ## Install
 
-1. Download the package (one folder) and keep it in your Downloads folder. The installer stops if other
-   accounts on the PC could change the files in that folder.
+1. Download `StickIn-vX.Y.Z-x64.zip` from [Releases](https://github.com/burakxrd/stickin/releases) and check it
+   against `SHA256SUMS.txt` (`Get-FileHash StickIn-*.zip` in PowerShell). Extract it in your Downloads folder.
+   The installer stops if other accounts on the PC could change the files in that folder.
 2. Plug in your USB stick and double-click `Install.cmd`. Windows asks for administrator permission.
 3. The installer makes a restore point (once per PC), copies `StickIn.dll` to `System32` and registers it.
 4. It then offers to open `StickInKey.exe`: choose the stick, the user and type that user's password.
