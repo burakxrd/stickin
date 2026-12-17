@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+; Removes this provider and the old registration that used the Microsoft sample CLSID.
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}]
+
+[-HKEY_CLASSES_ROOT\CLSID\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}]
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{5fd3d285-0dd9-4362-8855-e0abaacd4af6}]
+
+[-HKEY_CLASSES_ROOT\CLSID\{5fd3d285-0dd9-4362-8855-e0abaacd4af6}]

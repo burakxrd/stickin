@@ -1,0 +1,6 @@
+// Version resource of StickInKey.exe.
+
+#define STICKIN_FILETYPE    VFT_APP
+#define STICKIN_DESCRIPTION "StickIn USB key tool"
+#define STICKIN_FILENAME    "StickInKey.exe"
+#include "../shared/Version.rc2"

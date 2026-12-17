@@ -1,81 +1,105 @@
-# USB Credential Provider: Review ve TODO
+# TODO
 
-Review tarihi: 2026-12-05. Kapsam: `CredentialProvider2/CredentialProvider/cpp/*` ve `ProvisioningTool/ProvisioningTool/ProvisioningTool.cpp`.
-Kod derlenmedi, çalıştırılmadı (Linux makinede inceleme). Bulgular kod okumaya dayalıdır. "Doğrula" notu olanlar Windows'ta test edilmeli.
+İlk review: 2026-12-05. Yapılanlar `usb-key-v2` branch'inde (bkz. commit mesajı ve README).
 
-Öncelik: **P0** = güvenlik / LogonUI çökmesi riski, **P1** = gerçek bug, **P2** = sağlamlık, **P3** = temizlik.
+## Sıradaki plan (limit yenilenince, sırayla)
 
----
+Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam audit 1.0'ın şartı.
 
-## P0: Güvenlik
+1. [ ] **Tam güvenlik audit'i** (`security-audit` skill, `standard` profil). Microsoft örneğinin fork'u gibi:
+       kapsam StickIn'in eklediği ve değiştirdiği kod. Önceki odaklı incelemenin bulguları ve düzeltmeleri
+       (3ad04f9, 974d2eb) README'de; audit bunları yeniden doğrulasın.
+2. [ ] **Ertelenen inceleme bulguları:**
+       - Anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde: durumu watcher thread'de önbelleğe al
+         (G/Ç'de bekleten aygıt kilit ekranını dondurmasın).
+       - `UnlockPassword` 8 bellekle sınırlı: 26 yap, kullanıcının SID'sini taşıyan bellekleri önce dene.
+         **Yapıldı (`security-audit-fixes`):** 26 oldu; 26 sınırıyla her bellek denendiği için sıralama gerekmiyor.
+       - Kaldırma silinmiş hesapların LSA kayıtlarını bırakıyor: HKLM'de kayıtlı SID listesi tut, oradan sil.
+         **Yapıldı (`security-audit-fixes`):** `HKLM\SOFTWARE\StickIn\Enrolled`; bu sürümden önce oluşturulan
+         anahtarlar listede yok, onlar için anahtarı bir kez yeniden oluşturmak yeterli.
+       - Tool başka kullanıcının kaydını silmeden önce SID yerine hesap adını göstersin.
+         **Yapıldı (`security-audit-fixes`).**
+3. [ ] **Audit bulgularının düzeltmesi** ve her düzeltmenin VM testi (FAT **ve** NTFS bellekle; 974d2eb dersi).
+       Derin taramada (2026-12-11, `security-audit-fixes`) düzeltilenler PR #1'de. Karar veya donanım testi
+       isteyen açık bulgular:
+       - **Bellek takılı kalınca kendi kendine açılma (orta):** kodda düzeltildi (`InsertGate.h`): watcher
+         başladıktan ve her uykudan sonra 20 sn uyanık süre boyunca beliren bellek "takıldı" sayılmıyor,
+         perde bekleniyor. Uyku, saat farkından (`QueryUnbiasedInterruptTime` ile `GetTickCount64` / sistem
+         saati) anlaşılıyor. **Gerçek donanımda dene:** uyku, hazırda bekleme, hızlı başlatmalı ve soğuk açılış
+         (bellek takılı), Win+L'den 20 sn sonra takma (hemen giriş olmalı), trace'te "woke from sleep" satırı.
+         Bilinen sınır: açılışta bellek LogonUI'den 20 sn'den de geç bağlanırsa yine takılmış sayılır.
+       - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
+         Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
+         Advise'dan sonraki ilk birkaç yüz ms'yi yok say.
+       - G/Ç'de takılan aygıtta her kilitlemede 3 sn UI donması ve sızan bir thread (`CancelSynchronousIo`
+         veya tek, uzun ömürlü watcher).
+       - Herhangi bir `winlogin.key` dosyalı bellek, başarısız girişten sonraki bastırmayı tüm kutucuklarda
+         kaldırıyor; olay 102 sınırsız. Bastırmayı sadece kendi SID/seri no'lu belleği gelen kutucukta kaldır.
+       - Tool dahili SD kart okuyucu gibi kalıcı `DRIVE_REMOVABLE` sürücüleri listeliyor: sabit/USB dışı
+         sürücüde uyarı ve onay.
+       - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
+         izleme açılmaz).
+       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
+         pencere kapanırsa 0 kalabiliyor.
+4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
+       güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
+5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
+       USB hub, kart okuyucu, USB-C adaptör.
+6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
+7. [ ] **Yayın hazırlığı:** `SECURITY.md` + GitHub private vulnerability reporting, README'ye kısa tehdit modeli /
+       bilinen sınırlar, tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
+       veya SignPath OSS).
+8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
 
-- [ ] **USB takılıyken kilit ekranı anında açılıyor.** `CSampleProvider::GetCredentialCount` (`CSampleProvider.cpp:224`) USB takılıysa `CPUS_UNLOCK_WORKSTATION` için de `*pbAutoLogonWithDefault = TRUE` döndürüyor. USB laptopta unutulursa Win+L hiçbir şey kilitlemez; oturum kapatınca da anında tekrar girilir.
-  - Öneri: autologon'u sadece "USB, kilit ekranı açıldıktan **sonra** takıldı" geçişinde ver. `Advise` anındaki durumu kaydet, worker thread `false -> true` geçişinde bir bayrak set etsin, `GetCredentialCount` sadece o bayrak varsa autologon versin ve bayrağı tüketsin.
+## Yapıldı (usb-key-v2)
 
-- [ ] **Anahtar dosyası kopyalanabilir, cihaza bağlı değil.** `FindAuthKeyFile` (`USBAuthHelper.cpp:31`) herhangi bir removable sürücüde `winlogin.key` görmesi yeterli. USB'ye kısa süre erişen biri dosyayı başka bir flash'a kopyalayıp aynı laptopa girebilir.
-  - Öneri: provisioning sırasında USB'nin donanım seri numarasını (veya en azından volume serial, `GetVolumeInformation`) DPAPI entropy'sine ya da blob içine koy; okurken eşleşmeyi kontrol et.
+- [x] USB'de parola yok; LSA private data + AES-256-GCM, anahtar token + USB donanım seri no + SID'den türetiliyor (DPAPI `LOCAL_MACHINE` kaldırıldı).
+- [x] Anahtar dosyası kopyalanınca çalışmıyor (donanım seri no'ya bağlı).
+- [x] Kilit ekranı USB takılıyken atlanmıyor; perde kalkınca Enter'sız giriş. Win11 `SetSelected` autologon'unu yok sayıyor; perde kalkarken yeni kullanıcı girişi varsa `CredentialsChanged` + `GetCredentialCount` autologon (VM'de doğrulandı). Ekran açıkken takılırsa tek seferlik autologon.
+- [x] Birden fazla bellek takılıyken (kopya + asıl) kullanıcıyı taşıyan her bellek deneniyor; watcher bellek kümesini izliyor.
+- [x] Açılışta da perde bekleniyor (`SetSelected` artık autologon istemiyor; VM'de doğrulandı).
+- [x] Yerel ve Microsoft hesapları: tool domain / Entra ID hesaplarını reddediyor.
+- [x] Birim testleri (`tests/UsbKeyTests.cpp`, CI'da yönetici olarak, 40 test).
+- [x] Kurulum (`setup/Install.cmd`: tek seferlik geri yükleme noktası, kayıt, anahtar oluşturma) ve kaldırma (`Uninstall.cmd`), VM'de doğrulandı.
+- [x] Opt-in iz kaydı (`HKLM\SOFTWARE\StickIn\Trace`).
+- [x] Yanlış parola tek denemeden sonra kaydı blokluyor (hesap kilitlenmesi yok).
+- [x] Hedef kullanıcı filtresi: tile sadece provisioning tool ile kaydedilmiş SID'ler için.
+- [x] Watcher thread: kendi referansları + DLL pin; timeout'ta use-after-free yok; çift `Advise` thread sızdırmıyor.
+- [x] Kendi CLSID'si (`22bcb6c7-daab-4fe6-a531-7ad9dc340d0d`); `register.reg` tam yol; `Unregister.reg` eski CLSID'yi de siliyor.
+- [x] Kaynaklar UTF-8 + `/utf-8`; Türkçe mesajlar her Windows'ta doğru.
+- [x] `GetCredentialAt` null kontrolü; `GetSerialization` sessiz hata yolu ve serialization buffer temizliği.
+- [x] Örnekten kalan demo alanlar (checkbox, combobox, edit, linkler, MessageBox) kaldırıldı.
+- [x] USB'ye bağlı `DRIVE_FIXED` diskler de destekleniyor (bus type = USB).
+- [x] Anahtar dosyası boyut sınırı, "disk takın" diyalogları kapalı (`SetThreadErrorMode`).
+- [x] Provisioning tool: admin manifest, `LogonUserW` ile parola doğrulama (en fazla 3 deneme), temp + flush + rename, self-test, kayıt silme, EOF/uzun parola hataları.
+- [x] `ProvisioningTool.vcxproj.xml` → `.vcxproj`; CI (windows-2022, `/W4 /WX`, statik CRT, artifact).
+- [x] `.gitignore`, README (kurulum, kaldırma, kurtarma, VM test planı).
 
-- [ ] **`CRYPTPROTECT_LOCAL_MACHINE` + entropy yok.** `ProvisioningTool.cpp` `CryptProtectData(..., NULL entropy, ..., CRYPTPROTECT_LOCAL_MACHINE)`. Bu makinede çalışan **her** process (standart kullanıcı dahil) blob'u `CryptUnprotectData` ile çözüp kullanıcının gerçek Windows parolasını düz metin alabilir. Microsoft hesabıysa bu, MS hesap parolası demek.
-  - Öneri: en az uygulamaya özel `pOptionalEntropy` ekle (tek başına güçlü koruma değil ama rastgele process'lerin çözmesini zorlaştırır). Daha iyisi: parolayı USB'de değil, makinede LSA private data (`LsaStorePrivateData`, sadece SYSTEM okur) içinde tut; USB'de sadece rastgele bir token olsun, provider token'ı doğrulayınca LSA'dan parolayı alsın. Böylece USB çalınsa/kopyalansa bile parola sızmaz.
+## Açık
 
-- [ ] **Hedef kullanıcı filtresi devre dışı.** `IsTargetUser` (`CSampleProvider.cpp:18`) her zaman `true`; `_EnumerateCredentials` ilk kullanıcıda `break` ediyor (`CSampleProvider.cpp:336`). Tek kullanıcılı laptopta çalışıyor, ama ikinci hesap (misafir, aile, test) eklenince tile yanlış kullanıcıya bağlanabilir ve USB parolası yanlış hesaba denenir.
-  - Öneri: provisioning tool kullanıcı SID'ini kaydetsin (registry `HKLM\SOFTWARE\USBLogin\TargetSid` veya blob içinde), provider SID ile eşleştirsin. Kullanıcı adı yerine SID kullan (rename'e dayanıklı).
-
-- [ ] **Parola değişince hesap kilitlenme riski (doğrula).** Parola değişirse USB'deki eski parola autologon ile tekrar tekrar denenebilir; lockout policy açıksa hesap kilitlenir. `ReportResult` başarısızlıkta sadece mesaj gösteriyor.
-  - Öneri: `ReportResult` içinde `STATUS_LOGON_FAILURE` gelince bir "son deneme başarısız" bayrağı set et, bir sonraki `GetCredentialCount`'ta autologon verme; USB çıkarılıp takılana kadar bekle.
-
-- [ ] **Microsoft'un örnek CLSID'si kullanılıyor.** `guid.h`: `5fd3d285-0dd9-4362-8855-e0abaacd4af6` = Microsoft SampleV2CredentialProvider GUID'i. Başka bir örnek provider kurulursa çakışır.
-  - Öneri: yeni GUID üret (`uuidgen`), `guid.h`, `register.reg`, `Unregister.reg` güncelle.
-
-## P0: LogonUI çökme riski (thread / yaşam döngüsü)
-
-- [ ] **Worker thread provider silindikten sonra çalışabilir (use-after-free).** `~CSampleProvider` (`CSampleProvider.cpp:66`) thread'i 1000 ms, `UnAdvise` 2000 ms bekliyor; timeout olursa yine de handle kapatılıyor, `_pCredProvEvents` release ediliyor ve nesne siliniyor. `IsUsbAuthDevicePresent` yavaş / uyuyan bir sürücüde (kart okuyucu, ağır USB) bu süreyi aşabilir. Sonra thread `this` ve `_pCredProvEvents` üzerinden erişir, LogonUI çöker.
-  - Öneri: `WaitForSingleObject(_hThread, INFINITE)` kullan (thread zaten 500 ms'de bir stop event'e bakıyor) veya thread başlarken provider'a `AddRef`, çıkarken `Release` yap.
-- [ ] **`Advise` iki kez çağrılırsa eski thread ve event sızar.** `CSampleProvider.cpp:127` mevcut `_hThread` kontrolü yapmadan yenisini oluşturuyor; eski thread ölü event'e bakarak sonsuza kadar döner.
-  - Öneri: `Advise` başında mevcut thread'i durdur (UnAdvise'daki kodu ortak `_StopWorker()` fonksiyonuna taşı).
-- [ ] **`CreateEvent` / `CreateThread` dönüşleri kontrol edilmiyor** (`CSampleProvider.cpp:127-128`). Event NULL ise `WaitForSingleObject(NULL, 500)` hemen `WAIT_FAILED` döner, thread sessizce biter; sorun değil ama hata görünmez. HRESULT döndür.
-- [ ] **`_pCredProvEvents` thread ile ana thread arasında senkronizasyonsuz paylaşılıyor.** Yukarıdaki düzeltme (thread'i tam bekleyip sonra release) bunu da çözer.
-
-## P1: Bug'lar
-
-- [ ] **`GetCredentialAt` null kontrolü yok.** `CSampleProvider.cpp:241` `_pCredential` NULL iken `dwIndex == 0` gelirse null deref. Count 0 döndüğü için normalde çağrılmaz, ama savunmacı kontrol ekle.
-- [ ] **`GetSerialization` sessiz başarısızlık (MS hesabı yolu).** `CSampleCredential.cpp:591`: ilk `CredPackAuthenticationBuffer` `ERROR_INSUFFICIENT_BUFFER` dışında bir hatayla dönerse `hr` hâlâ `S_OK` ve kullanıcı hiçbir mesaj görmez. `else` dalı ekleyip `hr = HRESULT_FROM_WIN32(GetLastError())` ve status text ver.
-- [ ] **Hata yolunda `rgbSerialization` free edilip pointer NULL'lanmıyor** (`CSampleCredential.cpp:617`). `pcpcs->rgbSerialization = nullptr; pcpcs->cbSerialization = 0;` ekle.
-- [ ] **Kaynak dosya kodlaması.** `CSampleCredential.cpp` ISO-8859-9/CP1254 olarak kayıtlı (`file` çıktısı), Türkçe string'ler (`"USB Kimlik Doğrulama"` vb.) sistem kod sayfasına bağımlı derleniyor. Türkçe olmayan bir Windows'ta veya `/utf-8` ile derlenince bozuk karakter çıkar.
-  - Öneri: dosyayı UTF-8 (BOM'lu) kaydet ve projeye `/utf-8` ekle, ya da string'leri `\u` escape ile yaz. Daha temiz: string'leri `resources.rc` STRINGTABLE'a taşı.
-- [ ] **`SFI_USB_STATUS_TEXT` hiç güncellenmiyor.** Her zaman "USB: Takılı Değil" ile başlıyor ve `Initialize` içinde gizleniyor. Ya kaldır ya da worker thread'in tespit ettiği duruma göre `SetFieldString` ile güncelle (UX için faydalı: "USB algılandı, giriş yapılıyor...").
-- [ ] **ProvisioningTool: `.sln` ile proje dosyası uyuşmuyor.** `ProvisioningTool.sln` `ProvisioningTool\ProvisioningTool.vcxproj` arıyor, diskteki dosya `ProvisioningTool.vcxproj.xml`. Temiz klonda solution açılmaz. Dosyayı `.vcxproj` olarak yeniden adlandır.
-- [ ] **ProvisioningTool: EOF'ta sonsuz döngü.** `SelectRemovableDrive` içinde `while ((getchar()) != '\n');` stdin kapanırsa (EOF) sonsuza döner. `int c; while ((c = getchar()) != '\n' && c != EOF);`
-- [ ] **ProvisioningTool: uzun parola taşması.** `ReadConsole` `cchPassword - 1` karakterden fazlasını okuyamaz; kalanı input buffer'da kalır ve "confirm" okumasına geçer. Sonuç kafa karıştırıcı "Passwords do not match". Okunan değer `\r\n` ile bitmiyorsa buffer'ı boşalt ve hata ver.
-- [ ] **ProvisioningTool: `FlushFileBuffers` yok.** USB "güvenli kaldır" yapılmadan çekilirse `winlogin.key` yarım yazılmış olabilir. `WriteFile`'dan sonra `FlushFileBuffers(hFile)` çağır.
-- [ ] **ProvisioningTool: format string'ler.** `GetLastError()` ve `dataOut.cbData` (`DWORD`) `%d` ile basılıyor; `%lu` kullan.
-
-## P2: Sağlamlık / tasarım
-
-- [ ] **Polling yerine olay tabanlı algılama.** 500 ms'de bir `GetLogicalDriveStrings` + `GetDriveType` + `PathFileExists` (`CSampleProvider.cpp:164`). Pil tüketir, boş kart okuyucu yuvalarında gecikme yaratabilir. `CM_Register_Notification` (CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, `GUID_DEVINTERFACE_VOLUME`) ile değişimde tetikle; polling'i en fazla yedek olarak, daha uzun aralıkla bırak.
-- [ ] **`DRIVE_REMOVABLE` sınırlaması.** Bazı USB SSD/HDD'ler ve bazı flash'lar `DRIVE_FIXED` raporlar; onlar hiç taranmaz. Bilinçli bir seçimse README'ye yaz; değilse bus type (`IOCTL_STORAGE_QUERY_PROPERTY` → `BusTypeUsb`) ile kontrol et.
-- [ ] **Anahtar dosyası boyut sınırı yok.** `ReadPasswordFromUsb` (`USBAuthHelper.cpp:91`) dosya ne büyüklükteyse LogonUI process'ine yüklüyor. Örn. 64 KB üst sınır koy.
-- [ ] **`CryptUnprotectData`'ya `CRYPTPROTECT_UI_FORBIDDEN` ver** (`USBAuthHelper.cpp:122`). LogonUI bağlamında UI açmaya çalışmamalı.
-- [ ] **Çözülen parolanın null-terminated olduğu doğrulanmıyor.** `StringCchCopyW` truncate edip yine de `S_OK` dönüyor (`USBAuthHelper.cpp:140`); dönüşünü kontrol et, `cbData` tek sayıysa reddet.
-- [ ] **Provisioning'de parolayı Windows'a karşı doğrula.** Yazmadan önce `LogonUserW(..., LOGON32_LOGON_INTERACTIVE, ...)` ile parolanın gerçekten doğru olduğunu kontrol et. Yanlış key yazmak + autologon = lockout riski.
-- [ ] **Provisioning tool hangi makinede çalışırsa key sadece o makinede çözülür** (`CRYPTPROTECT_LOCAL_MACHINE`). README'de açıkça yaz ("tool'u hedef laptopta çalıştır").
-- [ ] **Kurtarma prosedürü dokümante edilsin.** DLL LogonUI'yi çökertirse makineye nasıl girilir: provider bir filter ile parola provider'ını gizlemediği için normal parola tile'ı hâlâ duruyor (iyi). Safe mode / WinRE'den `Unregister.reg` uygulama adımlarını README'ye ekle.
-- [ ] **Loglama.** LogonUI içinde debug zor. `OutputDebugString` veya ETW/Event Log ile (parolayı asla yazmadan) "USB bulundu / key okunamadı / hr=..." logla.
-
-## P3: Temizlik
-
-- [ ] Microsoft örneğinden kalan kullanılmayan alanları kaldır: checkbox, combobox, edit text, "Launch helper window" (`MessageBox`), "Hide additional controls", full/display name/logon status metinleri, `s_rgComboBoxStrings`. Hepsi zaten `CPFS_HIDDEN`. Kaldırınca `common.h` field listesi ve `CSampleCredential` yarıya iner.
-- [ ] `_EnumerateEmpty`, `_EnumerateEmptyTileCredential` boş stub'lar; sil.
-- [ ] Yorum satırına alınmış `IsTargetUser` gövdesini ya geri aç (SID ile, yukarıya bkz.) ya sil.
-- [ ] İsimlendirme: `CSample*`, `SampleV2CredentialProvider.dll` → projeye özel isim (ör. `UsbKeyCredentialProvider`). Register dosyalarındaki isimler de.
-- [ ] `GetFieldOptions`: `SFI_TILEIMAGE` için touch keyboard ve gizli password alanı için reveal butonu anlamsız; sadeleştir.
-- [ ] `register.reg` DLL'i çıplak isimle (`SampleV2CredentialProvider.dll`) kaydediyor; DLL `System32`'de değilse yüklenmez. Tam yol kullan veya kurulum script'i (`install.ps1`: DLL'i kopyala + reg import) ekle.
-- [ ] `Unregister.reg` sadece Credential Providers anahtarını siliyor, `HKCR\CLSID\{...}` kalıyor. Onu da sil.
-- [ ] `USBAuthHelper.h` dosya sonunda newline yok; `TCHAR` ile `WCHAR` karışık kullanım (proje zaten Unicode, her yerde `WCHAR`/`PWSTR` kullan).
-
-## Repo hijyeni
-
-- [ ] Proje klasörü yerelde git repo değil ve `burakxrd` hesabındaki repolarda bulunamadı. Repo adını netleştir / bu klasörü bağla.
-- [ ] `.gitignore` ekle (Visual Studio şablonu): `.vs/`, `x64/`, `*.pdb`, `*.obj`, `*.ilk`, `*.iobj`, `*.ipdb`, `*.tlog`, `*.ipch`, `*.exe`, `*.dll`, `*.lib`, `*.exp`, `*.user`, `SampleV2.*/`. Şu an klasörde derleme çıktıları ve Copilot index DB'leri var.
-- [ ] Binary'leri repoya koymak yerine GitHub Actions ile build + Release artifact (klasör adı "GithubActions" zaten). `windows-latest` + `microsoft/setup-msbuild` + `msbuild /p:Configuration=Release /p:Platform=x64`.
-- [ ] README: ne yapar, tehdit modeli (neye karşı korur / korumaz), kurulum, kaldırma, kurtarma.
+- [x] Parolalı Microsoft hesabı desteği: CredPack + `MicrosoftAccount\e-posta`; tool uyarı + onay. Win10 VM'de gerçek
+      hesapla doğrulandı (kilit, takma, soğuk açılış, çevrimdışı). Parolasız hesaplarda mümkün değil.
+- [x] Microsoft hesabı: parola internetten değişince blok (Win10). Windows önbellek yüzünden eski parolayı yeni
+      parolayla ilk girişe kadar kabul ediyor; README'de.
+- [x] Microsoft hesabı: Windows 11'de deneme (giriş senaryoları + parola değişince blok; önbellek davranışı Win10 ile aynı).
+- [x] Dışarıda kalma senaryoları (Win10): kilitli / devre dışı hesap, süresi dolmuş / değiştirilmesi gereken parola,
+      eksik veya bozuk DLL. Hepsinde parola/PIN yolu açık kaldı, anahtar gereksiz bloklanmadı.
+- [x] Olay tabanlı USB algılama: `CM_Register_Notification` (volume arayüzü); olaydan sonra 10 sn boyunca 250 ms, boşta 5 sn yedek yoklama.
+- [x] Windows 10 22H2 (19045) VM testi: kurulum, tüm kilit/açılış senaryoları, PIN, dil, kaldırma geçti
+      (Microsoft hesabı hariç; README'de "Windows 10 22H2 sonuçları").
+- [x] Loglama: kendi "StickIn" olay günlüğü (CustomSD: yazma SYSTEM/Yönetici, okuma Yönetici/Event Log Readers),
+      EN/TR mesaj tablosu, giriş/blok/kopya/bozuk dosya/anahtar oluşturma-kaldırma olayları. Win10 VM'de doğrulandı.
+- [x] İsim: StickIn (TR arayüzde Takgir). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
+- [x] Erken tuş: kurulumdan sonraki ilk kilitlemede LogonUI ~10 sn geç açılıyor; o sırada basılan tuş perdeyi
+      kaldırıyor ama Win+L'den ayırt edilemediği için otomatik giriş olmuyor (trace: SetSelected userLifted=0,
+      sonra çağrı yok). Çözüm: giriş düğmesi odaklı, Enter/Space ile giriş yapılır (VM'de doğrulandı).
+- [x] Dil: Türkçe/İngilizce, `HKLM\SOFTWARE\StickIn\Language` veya Windows dili; `StickInKey.exe` [3] /
+      `--language auto|en|tr`. Kilit ekranı, tool ve kurulum VM'de iki dilde doğrulandı.
+- [x] Win32 yapılandırmaları kaldırıldı: sadece x64 (Win11 32 bit yok, 64 bit Windows 64 bit provider ister).
+- [x] Release: `v*` etiketiyle taslak release (zip + SHA256SUMS), dosyalarda sürüm bilgisi; public olunca attestation.
+- [x] LICENSE (MIT) ve Microsoft örneği için THIRD-PARTY-NOTICES.txt.
+- [ ] Güvenlik incelemesinden kalanlar: anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde (G/Ç'de bekleten
+      kötü niyetli bir aygıt kilit ekranını dondurabilir; durumu watcher thread'de önbelleğe al), `UnlockPassword` en
+      fazla 8 bellek deniyor (çok sayıda sahte bellek asılı gizler), kaldırma sadece var olan hesapların LSA kayıtlarını
+      siliyor (silinmiş hesapların kayıtları için HKLM'de SID listesi tut).
+- [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).

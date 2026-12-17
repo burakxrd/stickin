@@ -1,0 +1,252 @@
+﻿# Installs StickIn, the USB key sign-in option.
+#
+# Run through Install.cmd (it asks for administrator rights). Steps:
+#   1. Creates a System Restore point, once per PC: a later install or update
+#      sees the note in the registry and does not try again.
+#   2. Copies the provider DLL to System32 and registers it.
+#   3. Offers to create a USB key with StickInKey.exe.
+
+$ErrorActionPreference = 'Stop'
+# Load PowerShell's own modules only. As administrator, a module folder that
+# the user controls (Documents, or a PSModulePath they set) must not be used.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
+
+$Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ProductName = 'StickIn'
+$DllName     = 'StickIn.dll'
+$OldDllName  = 'SampleV2CredentialProvider.dll'   # name used by builds before the rename
+$Clsid       = '{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}'
+$OldClsid    = '{5fd3d285-0dd9-4362-8855-e0abaacd4af6}'   # earlier builds used the sample's CLSID
+$StateKey    = 'HKLM:\SOFTWARE\StickIn'
+$SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+$CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
+$ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
+$LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
+# Folders from Windows itself, not from environment variables: this script runs
+# as administrator, and a program running as the user can change the user's
+# environment variables (SystemRoot, ProgramData) to point at a folder it controls.
+$System32    = [Environment]::SystemDirectory
+$ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
+$SystemDrive = [IO.Path]::GetPathRoot($System32).TrimEnd('\')
+# Who may use the StickIn event log: SYSTEM and Administrators read, write and
+# clear (0x7); Event Log Readers read (0x1). Nobody else can read it or write
+# fake events into it.
+$LogSddl     = 'O:BAG:SYD:(A;;0x7;;;SY)(A;;0x7;;;BA)(A;;0x1;;;S-1-5-32-573)'
+
+# Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
+# StickInKey.exe changes it (menu [3] or --language auto|en|tr).
+$Lang = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\StickIn' -Name Language -ErrorAction SilentlyContinue).Language
+$Turkish = if ($Lang -eq 'tr') { $true } elseif ($Lang -eq 'en') { $false } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'tr' }
+function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } else { $English } }
+
+function Write-Step([string]$Text) { Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan }
+function Write-Ok([string]$Text)   { Write-Host "   $Text" -ForegroundColor Green }
+function Write-Warn([string]$Text) { Write-Host "   $Text" -ForegroundColor Yellow }
+
+# True if Path is a real folder (not a link) owned by SYSTEM or Administrators.
+function Test-AdminOwned([string]$Path) {
+    $i = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $i -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    return $owner -in 'S-1-5-18', 'S-1-5-32-544'
+}
+function Write-Info([string]$Text) { Write-Host "   $Text" }
+
+# Yes/no question; Enter takes the default.
+function Ask([string]$Question, [bool]$Default) {
+    $hint = if ($Default) { T '[Y/n]' '[E/h]' } else { T '[y/N]' '[e/H]' }
+    while ($true) {
+        $answer = (Read-Host "   $Question $hint").Trim().ToLowerInvariant()
+        if ($answer -eq '') { return $Default }
+        if ($answer -in @('y', 'yes', 'e', 'evet')) { return $true }
+        if ($answer -in @('n', 'no', 'h', 'hayir', 'hayır')) { return $false }
+    }
+}
+
+function Test-SystemRestoreOn {
+    $v = (Get-ItemProperty -LiteralPath $SrKey -Name RPSessionInterval -ErrorAction SilentlyContinue).RPSessionInterval
+    return ($null -ne $v -and $v -ge 1)
+}
+
+# Creates the restore point unless one was made before. Returns $false if
+# the user chose to stop.
+function New-RestorePointOnce {
+    Write-Step (T 'Restore point' 'Geri yükleme noktası')
+
+    $done = Get-ItemProperty -LiteralPath $StateKey -Name RestorePointCreated -ErrorAction SilentlyContinue
+    if ($done) {
+        Write-Ok ((T "A restore point was already created on {0}. Not creating another." "Geri yükleme noktası {0} tarihinde zaten oluşturuldu. Yenisi oluşturulmuyor.") -f $done.RestorePointCreated)
+        return $true
+    }
+
+    Write-Info (T 'A sign-in component runs on the lock screen. If anything goes wrong, a restore point' 'Kilit ekranında bir oturum açma bileşeni çalışacak. Bir sorun çıkarsa geri yükleme noktası')
+    Write-Info (T 'lets you undo the install from the Windows recovery screen.' 'kurulumu Windows kurtarma ekranından geri almanızı sağlar.')
+
+    if (-not (Test-SystemRestoreOn)) {
+        Write-Warn (T "System Restore is turned off on this PC." "Bu bilgisayarda Sistem Geri Yükleme kapalı.")
+        if (-not (Ask ((T "Turn on System Restore for drive {0} and create a restore point?" "{0} sürücüsü için Sistem Geri Yükleme açılıp geri yükleme noktası oluşturulsun mu?") -f $SystemDrive) $true)) {
+            return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
+        }
+        try {
+            Enable-ComputerRestore -Drive "$SystemDrive\"
+            Write-Ok ((T "System Restore turned on for {0}." "{0} için Sistem Geri Yükleme açıldı.") -f $SystemDrive)
+        } catch {
+            Write-Warn ((T "Could not turn on System Restore: {0}" "Sistem Geri Yükleme açılamadı: {0}") -f $_.Exception.Message)
+            return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
+        }
+    }
+
+    # Windows makes at most one restore point per 24 hours by default and
+    # silently skips the rest. Lift that limit for this one call.
+    $description = T 'Before installing StickIn' 'Takgir kurulumundan önce'
+    $oldFrequency = (Get-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
+    $failure = $null
+    try {
+        Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value 0 -Type DWord
+        Write-Info (T 'Creating the restore point. This can take a minute...' 'Geri yükleme noktası oluşturuluyor. Bu bir dakika sürebilir...')
+        Checkpoint-Computer -Description $description -RestorePointType APPLICATION_INSTALL -WarningAction SilentlyContinue
+    } catch {
+        $failure = $_.Exception.Message
+    } finally {
+        if ($null -ne $oldFrequency) {
+            Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value $oldFrequency -Type DWord
+        } else {
+            Remove-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue
+        }
+    }
+
+    # Trust only a restore point that is really there.
+    $point = Get-ComputerRestorePoint -ErrorAction SilentlyContinue |
+             Where-Object { $_.Description -eq $description } |
+             Select-Object -Last 1
+    if ($point) {
+        if (-not (Test-Path -LiteralPath $StateKey)) { New-Item -Path $StateKey | Out-Null }
+        $created = Get-Date -Format 'yyyy-MM-dd HH:mm'
+        Set-ItemProperty -LiteralPath $StateKey -Name RestorePointCreated -Value $created
+        Set-ItemProperty -LiteralPath $StateKey -Name RestorePointSequence -Value ([int]$point.SequenceNumber) -Type DWord
+        Write-Ok ((T "Restore point created: `"{0}`" ({1})." "Geri yükleme noktası oluşturuldu: `"{0}`" ({1}).") -f $description, $created)
+        return $true
+    }
+
+    if ($failure) { Write-Warn ((T "Could not create a restore point: {0}" "Geri yükleme noktası oluşturulamadı: {0}") -f $failure) }
+    else          { Write-Warn (T 'Windows did not create a restore point.' 'Windows geri yükleme noktası oluşturmadı.') }
+    return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
+}
+
+function Install-Provider {
+    Write-Step (T 'Install' 'Kurulum')
+
+    $source = Join-Path $Here $DllName
+    $target = Join-Path $System32 $DllName
+    if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
+
+    Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
+    try {
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    } catch {
+        # The sign-in screen may still hold the old DLL; a loaded DLL can be renamed.
+        Rename-Item -LiteralPath $target -NewName "$DllName.old"
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    }
+    Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)
+
+    foreach ($old in @("$CpRoot\$OldClsid", "$ClsidRoot\$OldClsid")) {
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    }
+    $oldDll = Join-Path $System32 $OldDllName
+    if (Test-Path -LiteralPath $oldDll) {
+        # Not registered any more; if the sign-in screen still holds it, it goes after a restart.
+        Remove-Item -LiteralPath $oldDll -Force -ErrorAction SilentlyContinue
+    }
+
+    $cp = "$CpRoot\$Clsid"
+    $cls = "$ClsidRoot\$Clsid"
+    New-Item -Path $cp -Force | Out-Null
+    Set-ItemProperty -LiteralPath $cp -Name '(default)' -Value 'StickIn'
+    New-Item -Path "$cls\InprocServer32" -Force | Out-Null
+    Set-ItemProperty -LiteralPath $cls -Name '(default)' -Value 'StickIn'
+    Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name '(default)' -Value $target
+    Set-ItemProperty -LiteralPath "$cls\InprocServer32" -Name 'ThreadingModel' -Value 'Apartment'
+    Write-Ok (T 'Registered the sign-in option.' 'Oturum açma seçeneği kaydedildi.')
+
+    # Trace folder (used only when HKLM\SOFTWARE\StickIn\Trace=1): SYSTEM and
+    # Administrators only. Created here so a standard user cannot create it
+    # first; the provider refuses to write to it otherwise.
+    $traceDir = Join-Path $ProgramData 'StickIn'
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    $item = Get-Item -LiteralPath $traceDir -Force -ErrorAction SilentlyContinue
+    if ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        [IO.Directory]::Delete($traceDir, $false)   # removes the link only
+        $item = $null
+    }
+    if ($null -ne $item -and -not (Test-AdminOwned $traceDir)) {
+        # Made by another user. It is moved aside, never deleted: while an
+        # administrator deletes inside it, that user could swap a subfolder
+        # for a link and steer the delete to other files.
+        $aside = 'StickIn.untrusted-' + [Guid]::NewGuid().ToString('N')
+        try {
+            Rename-Item -LiteralPath $traceDir -NewName $aside
+            Write-Warn ((T 'Another user had made {0}; it was moved to {1}.' '{0} klasörünü başka bir kullanıcı oluşturmuştu; {1} adıyla kenara alındı.') -f $traceDir, $aside)
+        } catch {
+            Write-Warn ((T 'Could not move {0} aside: {1}' '{0} kenara alınamadı: {1}') -f $traceDir, $_.Exception.Message)
+        }
+    }
+    # Created in one step together with its ACL, so there is no moment in
+    # which another user could put something into it.
+    [IO.Directory]::CreateDirectory($traceDir, $acl) | Out-Null
+    if (Test-AdminOwned $traceDir) {
+        Set-Acl -LiteralPath $traceDir -AclObject $acl
+    } else {
+        Write-Warn ((T 'The trace folder {0} is not owned by Administrators, so tracing stays off.' 'İzleme klasörü {0} yöneticilere ait değil; izleme kapalı kalır.') -f $traceDir)
+    }
+
+    # Own classic event log "StickIn" (Applications and Services Logs), with
+    # the source "StickIn" whose messages are in the DLL.
+    New-Item -Path "$LogKey\StickIn" -Force | Out-Null
+    Set-ItemProperty -LiteralPath $LogKey -Name CustomSD -Value $LogSddl
+    if ($null -eq (Get-ItemProperty -LiteralPath $LogKey -Name MaxSize -ErrorAction SilentlyContinue)) {
+        Set-ItemProperty -LiteralPath $LogKey -Name MaxSize -Value 1048576 -Type DWord   # 1 MB, oldest events overwritten
+        Set-ItemProperty -LiteralPath $LogKey -Name Retention -Value 0 -Type DWord
+    }
+    Set-ItemProperty -LiteralPath "$LogKey\StickIn" -Name EventMessageFile -Value "%SystemRoot%\System32\$DllName" -Type ExpandString
+    Set-ItemProperty -LiteralPath "$LogKey\StickIn" -Name TypesSupported -Value 7 -Type DWord
+    Write-Ok (T 'Registered the event log (Event Viewer: Applications and Services Logs > StickIn).' 'Olay günlüğü kaydedildi (Olay Görüntüleyicisi: Uygulama ve Hizmet Günlükleri > StickIn).')
+}
+
+try {
+    $title = T 'StickIn setup' 'Takgir kurulumu'
+    $dllPath = Join-Path $Here $DllName
+    if (Test-Path -LiteralPath $dllPath) { $title += ' ' + (Get-Item -LiteralPath $dllPath).VersionInfo.ProductVersion }
+    Write-Host $title -ForegroundColor White
+    Write-Host ('-' * $title.Length)
+
+    if (-not [Environment]::Is64BitOperatingSystem) {
+        throw (T 'This build is for 64-bit Windows only.' 'Bu sürüm sadece 64 bit Windows içindir.')
+    }
+
+    if (-not (New-RestorePointOnce)) {
+        Write-Host ''
+        Write-Host (T 'Nothing was installed.' 'Hiçbir şey kurulmadı.')
+        exit 1
+    }
+
+    Install-Provider
+
+    Write-Step (T 'USB key' 'USB anahtar')
+    if (Ask (T 'Create a USB key now?' 'Şimdi USB anahtar oluşturulsun mu?') $true) {
+        & (Join-Path $Here 'StickInKey.exe')
+    } else {
+        Write-Info (T 'You can do it later with StickInKey.exe.' 'Daha sonra StickInKey.exe ile oluşturabilirsiniz.')
+    }
+
+    Write-Step (T 'Done' 'Bitti')
+    Write-Info (T 'Lock the PC (Win+L) to try it. With the key plugged in, lifting the lock screen signs you in.' 'Denemek için bilgisayarı kilitleyin (Win+L). Anahtar takılıyken kilit ekranını kaldırmak oturumu açar.')
+    Write-Info (T 'Without the key, use "Sign-in options" for your PIN or password as before.' 'Anahtar yoksa eskisi gibi "Oturum açma seçenekleri"nden PIN veya parolayla girin.')
+    Write-Info (T 'Language: StickInKey.exe, option [3]. To remove: run Uninstall.cmd.' 'Dil: StickInKey.exe, [3] seçeneği. Kaldırmak için: Uninstall.cmd.')
+    exit 0
+} catch {
+    Write-Host ''
+    Write-Host ((T "Setup failed: {0}" "Kurulum başarısız: {0}") -f $_.Exception.Message) -ForegroundColor Red
+    exit 1
+}

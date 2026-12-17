@@ -1,0 +1,13 @@
+Windows Registry Editor Version 5.00
+
+; Copy StickIn.dll to C:\Windows\System32 first.
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}]
+@="StickIn"
+
+[HKEY_CLASSES_ROOT\CLSID\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}]
+@="StickIn"
+
+[HKEY_CLASSES_ROOT\CLSID\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}\InprocServer32]
+@="C:\\Windows\\System32\\StickIn.dll"
+"ThreadingModel"="Apartment"
