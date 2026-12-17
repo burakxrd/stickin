@@ -264,3 +264,33 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
   `reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore" /v SystemRestorePointCreationFrequency`.
 - Beklenen (kök neden doğruysa): değer 0 kalır. Düzeltme TODO madde 3'te öneri olarak duruyor (kayıt defteri
   davranışını değiştirdiği için gece uygulanmadı). Elle düzelt: değeri sil.
+
+## Sonuçlar (v0.1.0-beta öncesi)
+
+Her adımı denedikten sonra doldur: **Sonuç** `geçti`, `kaldı` ya da `atlandı`; **Not** kısa (Windows sürümü,
+bellek A/B/C, kalan bir şey varsa ne gördün). "En kritik kısa yol" adımları (1, 2, 3, 4, 5, 8, 9) geçmeden
+etiket atılmaz. Kalan bir adım varsa yayından önce düzeltilir ya da README'de bilinen sınır olarak yazılır.
+
+| Adım | Ne | Tür | Sonuç | Tarih | Not |
+|---|---|---|---|---|---|
+| 1 | WinRE kurtarması | VM |  |  |  |
+| 2 | Eski sürüm kuruluyken iki kez güncelleme (`.old`) | VM |  |  |  |
+| 3 | Kaldırma, eski `.old` dosyalarıyla | VM |  |  |  |
+| 4 | N1: güvensiz paket klasörü | VM |  |  |  |
+| 5 | N2: kısmi kaldırma | VM |  |  |  |
+| 6 | N5: NTFS bellekte anahtar dosyası izni | VM |  |  |  |
+| 7 | N6: iz kaydı | VM |  |  |  |
+| 8 | Bastırma yalnızca kendi belleğiyle kalkar | VM |  |  |  |
+| 9 | Uykudan ve hazırda beklemeden uyanma | VM |  |  |  |
+| 10 | Win+L'den 20 sn sonra takma | VM |  |  |  |
+| 11 | Win+L'den hemen sonra takma | VM |  |  |  |
+| 12 | Sistem saati değişince | VM |  |  |  |
+| 13 | Perde kontrolü: Win+L basılı | VM |  |  |  |
+| 14 | Kart okuyucu uyarısı (sanal) | VM |  |  |  |
+| 20 | Uyku, hazırda bekleme, hızlı başlatma, soğuk açılış | Donanım |  |  |  |
+| 21 | Modern Standby ölçümü (N4) | Donanım |  |  |  |
+| 22 | 2-3 farklı bellek: seri no | Donanım |  |  |  |
+| 23 | Aynı seri no'lu iki bellek | Donanım |  |  |  |
+| 24 | USB hub, kart okuyucu, USB-C adaptör | Donanım |  |  |  |
+| 25 | G/Ç'de bekleten aygıt (gözlem) | Donanım |  |  |  |
+| 26 | Geri yükleme noktası sıklık ayarı (gözlem) | VM |  |  |  |

@@ -155,7 +155,9 @@ MIT (`LICENSE`). Microsoft'un MIT lisanslı örneğinden türetilen kısımlar i
 
 ## Kurulum
 
-Paket (CI artifact'i `stickin-x64`) tek klasördür. USB belleği takın ve `Install.cmd`'ye
+Paketi [Releases](https://github.com/burakxrd/stickin/releases) sayfasından indirin (`StickIn-vX.Y.Z-x64.zip`),
+`SHA256SUMS.txt` ile karşılaştırın (PowerShell'de `Get-FileHash StickIn-*.zip`) ve İndirilenler klasörüne açın.
+Denenen dalın paketi CI artifact'i `stickin-x64`'tür. USB belleği takın ve `Install.cmd`'ye
 çift tıklayın (yönetici izni ister):
 
 1. **Geri yükleme noktası:** bilgisayar başına bir kez oluşturulur. Sistem Geri Yükleme kapalıysa açmak için izin
