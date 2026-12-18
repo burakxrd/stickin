@@ -124,10 +124,27 @@ function Test-SystemRestoreOn {
     return ($null -ne $v -and $v -ge 1)
 }
 
+# Puts SystemRestorePointCreationFrequency back to the value saved in
+# HKLM\SOFTWARE\StickIn\SavedRestoreFrequency ("none": it was not set) and
+# drops the note. The value is lifted only while the restore point is made; if
+# the window was closed then, the finally block below did not run, and the
+# next install (or uninstall) puts it back here.
+function Restore-RestoreFrequency {
+    $saved = (Get-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -ErrorAction SilentlyContinue).SavedRestoreFrequency
+    if ($null -eq $saved) { return }
+    if ($saved -eq 'none') {
+        Remove-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue
+    } else {
+        Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value ([int]$saved) -Type DWord
+    }
+    Remove-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -ErrorAction SilentlyContinue
+}
+
 # Creates the restore point unless one was made before. Returns $false if
 # the user chose to stop.
 function New-RestorePointOnce {
     Write-Step (T 'Restore point' 'Geri yükleme noktası')
+    Restore-RestoreFrequency
 
     $done = Get-ItemProperty -LiteralPath $StateKey -Name RestorePointCreated -ErrorAction SilentlyContinue
     if ($done) {
@@ -157,6 +174,9 @@ function New-RestorePointOnce {
     $description = T 'Before installing StickIn' 'Takgir kurulumundan önce'
     $oldFrequency = (Get-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
     $failure = $null
+    if (-not (Test-Path -LiteralPath $StateKey)) { New-Item -Path $StateKey | Out-Null }
+    $savedValue = if ($null -ne $oldFrequency) { [string][int]$oldFrequency } else { 'none' }
+    Set-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -Value $savedValue
     try {
         Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value 0 -Type DWord
         Write-Info (T 'Creating the restore point. This can take a minute...' 'Geri yükleme noktası oluşturuluyor. Bu bir dakika sürebilir...')
@@ -164,11 +184,7 @@ function New-RestorePointOnce {
     } catch {
         $failure = $_.Exception.Message
     } finally {
-        if ($null -ne $oldFrequency) {
-            Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value $oldFrequency -Type DWord
-        } else {
-            Remove-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue
-        }
+        Restore-RestoreFrequency
     }
 
     # Trust only a restore point that is really there.
@@ -189,6 +205,13 @@ function New-RestorePointOnce {
     return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
 }
 
+# Deletes the DLLs earlier updates set aside; skips the ones still loaded.
+function Remove-OldDlls {
+    foreach ($f in @(Get-ChildItem -LiteralPath $System32 -Filter "$DllName.*old" -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Install-Provider {
     Write-Step (T 'Install' 'Kurulum')
 
@@ -196,12 +219,15 @@ function Install-Provider {
     $target = Join-Path $System32 $DllName
     if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
 
-    Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
+    # DLLs set aside by earlier updates (StickIn.dll.old, StickIn.dll.<id>.old).
+    # One the sign-in screen still holds stays until a later install or uninstall.
+    Remove-OldDlls
     try {
         Copy-Item -LiteralPath $source -Destination $target -Force
     } catch {
-        # The sign-in screen may still hold the old DLL; a loaded DLL can be renamed.
-        Rename-Item -LiteralPath $target -NewName "$DllName.old"
+        # The sign-in screen may still hold the old DLL; a loaded DLL can be
+        # renamed. A new name each time: an older .old may still be loaded too.
+        Rename-Item -LiteralPath $target -NewName ("$DllName." + [Guid]::NewGuid().ToString('N') + '.old')
         Copy-Item -LiteralPath $source -Destination $target -Force
     }
     Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)

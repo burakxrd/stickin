@@ -154,7 +154,7 @@ Paket (CI artifact'i `stickin-x64`) tek klasördür. USB belleği takın ve `Ins
    istenir. Windows'un "24 saatte bir" sınırı bu tek çağrı için kaldırılır, oluşan nokta listede doğrulanır ve tarihi
    `HKLM\SOFTWARE\StickIn\RestorePointCreated` değerine yazılır. Sonraki kurulum ve güncellemeler bu notu görür
    ve yeni nokta denemez. Nokta oluşturulamazsa kurulum, kullanıcı açıkça onaylamadıkça yapılmaz.
-2. **Kurulum:** DLL `System32`'ye kopyalanır (eski DLL kilitliyse `.old` olarak yeniden adlandırılır), eski Microsoft
+2. **Kurulum:** DLL `System32`'ye kopyalanır (eski DLL kilitliyse `StickIn.dll.<id>.old` olarak kenara alınır; sonraki kurulum veya kaldırma bunları siler), eski Microsoft
    örnek CLSID'si silinir, provider kaydedilir.
 3. **USB anahtar:** istenirse `StickInKey.exe` hemen açılır: sürücü → kullanıcı → parola. Tool parolayı
    Windows'a doğrulatır ve sonunda anahtarı test eder.
