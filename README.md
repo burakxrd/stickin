@@ -51,7 +51,10 @@ plus a small tool, `StickInKey.exe`, that makes the key. In the Turkish interfac
 ## Install
 
 1. Download `StickIn-vX.Y.Z-x64.zip` from [Releases](https://github.com/burakxrd/stickin/releases) and check it
-   against `SHA256SUMS.txt` (`Get-FileHash StickIn-*.zip` in PowerShell). Extract it in your Downloads folder.
+   against `SHA256SUMS.txt` (`Get-FileHash StickIn-*.zip` in PowerShell). Releases are not code-signed yet, so
+   before you extract it, right-click the zip → **Properties** → tick **Unblock** → **OK**. Then Windows does not
+   show its "Windows protected your PC" warning for the files inside. If you skip this and the warning appears,
+   choose **More info → Run anyway**. Extract it in your Downloads folder.
    The installer stops if other accounts on the PC could change the files in that folder.
 2. Plug in your USB stick and double-click `Install.cmd`. Windows asks for administrator permission.
 3. The installer makes a restore point (once per PC), copies `StickIn.dll` to `System32` and registers it.
@@ -98,7 +101,9 @@ In the recovery environment the Windows drive may have a letter other than `C:`.
 - Reading the stick happens on the sign-in screen's main thread. A USB device that hangs can freeze the
   sign-in screen for a few seconds at each lock.
 - The check for "the user lifted the lock screen" may count the key release of Win+L as user input.
-- Releases are not code-signed yet.
+- Releases are not code-signed yet. With Smart App Control turned on (Windows Security → App & browser
+  control), Windows blocks unsigned files and offers no per-app exception, so StickIn does not work there.
+  Signing in with your password is not affected. See [docs/SIGNING.md](docs/SIGNING.md).
 
 More detail (in Turkish): [README.tr.md](README.tr.md). Planned work: [TODO.md](TODO.md).
 

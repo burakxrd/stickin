@@ -156,7 +156,12 @@ MIT (`LICENSE`). Microsoft'un MIT lisanslı örneğinden türetilen kısımlar i
 ## Kurulum
 
 Paketi [Releases](https://github.com/burakxrd/stickin/releases) sayfasından indirin (`StickIn-vX.Y.Z-x64.zip`),
-`SHA256SUMS.txt` ile karşılaştırın (PowerShell'de `Get-FileHash StickIn-*.zip`) ve İndirilenler klasörüne açın.
+`SHA256SUMS.txt` ile karşılaştırın (PowerShell'de `Get-FileHash StickIn-*.zip`). Paketler henüz imzalı değil;
+açmadan önce zip'e sağ tıklayıp **Özellikler** → **Engellemeyi kaldır** kutusunu işaretleyin → **Tamam**. Böylece
+içindeki dosyalarda "Windows kişisel bilgisayarınızı korudu" uyarısı çıkmaz. Bu adım atlanır ve uyarı çıkarsa
+**Ek bilgi → Yine de çalıştır** seçilir. Akıllı Uygulama Denetimi açık bilgisayarlarda Windows imzasız dosyaları
+istisnasız engeller, StickIn orada çalışmaz (ayrıntı: [docs/SIGNING.md](docs/SIGNING.md)). Zip'i İndirilenler
+klasörüne açın.
 Denenen dalın paketi CI artifact'i `stickin-x64`'tür. USB belleği takın ve `Install.cmd`'ye
 çift tıklayın (yönetici izni ister):
 

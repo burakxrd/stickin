@@ -6,10 +6,9 @@ bir GitHub Release açar. Taslak elle yayınlanmadan kimse görmez.
 
 ## 1. Yayından önce karar verilecekler
 
-- [ ] **Kod imzalama.** Üç yol: ücretli sertifika (OV/EV), SignPath'in açık kaynak programı (ücretsiz, başvuru
-      ve herkese açık repo ister) ya da imzasız beta. İmzasız pakette Windows SmartScreen "tanınmayan uygulama"
-      uyarısı çıkar ve önceden değiştirilmiş bir paketi yalnız imza yakalar (TODO madde 3, N1). İmzasız
-      seçilirse README'nin Kurulum bölümüne SmartScreen satırı eklenir.
+- [x] **Kod imzalama.** Karar: beta imzasız çıkar, ücretli sertifika yok. README'nin Kurulum bölümüne
+      "Engellemeyi kaldır" adımı ve Akıllı Uygulama Denetimi notu eklendi. Yayından sonra SignPath Foundation
+      başvurusu: [SIGNING.md](SIGNING.md).
 - [ ] **USB olmayan çıkarılabilir sürücüler.** Araç kart okuyucu gibi sürücülerde uyarıyor; provider oradaki
       anahtarı yine kullanıyor. Provider da reddetsin mi? (`DriveKind.h`, TODO madde 3.)
 - [ ] **Geri yükleme noktası sıklık ayarı (madde 3b).** Açık kalabilir (kurulum penceresi kapatılırsa ayar 0
@@ -47,3 +46,4 @@ Dallar üst üste: `main` ← `usb-key-v2` ← `security-audit-2` ← `cerezlik/
 
 - [ ] README'deki indirme bağlantısının açıldığını kontrol et (repo private ise yalnızca erişimi olanlar görür).
 - [ ] TODO madde 8'i işaretle.
+- [ ] SignPath Foundation başvurusu ([SIGNING.md](SIGNING.md), "Kısa plan" 2. adım).
