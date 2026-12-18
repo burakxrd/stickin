@@ -23,7 +23,7 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 |---|---|
 | Açılışta veya Win+L'de USB takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
-| Uykudan / hazırda beklemeden dönüş, ya da ekran açıldıktan veya uyandıktan sonraki ilk 20 sn içinde beliren USB | Takılmış sayılmaz, kendi kendine giriş olmaz: Windows uyanınca belleği yeniden tanıtır, açılışta da geç bağlayabilir. Perde kaldırılınca giriş yapılır. Sistem saati değişince de 20 sn beklenir. |
+| Uykudan / hazırda beklemeden dönüş, ya da ekran açıldıktan veya uyandıktan sonraki ilk 20 sn içinde beliren USB | Takılmış sayılmaz, kendi kendine giriş olmaz: Windows uyanınca belleği yeniden tanıtır, açılışta da geç bağlayabilir. Perde kaldırılınca giriş yapılır. |
 | Perde, tile yüklenmeden kaldırıldı (ör. kurulumdan sonraki ilk kilitlemede yavaş açılış) | Otomatik giriş olmaz; giriş düğmesi odaklıdır, Enter veya Space ile girilir. |
 | Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |

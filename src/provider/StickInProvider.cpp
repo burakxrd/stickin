@@ -41,22 +41,12 @@ namespace
     constexpr DWORD kNoNotificationPollMs = 500; // when the PnP registration fails
     constexpr DWORD kStopWaitMs = 3000;
 
-    // Clocks for InsertGate, in milliseconds. The awake clock stops while
-    // the machine sleeps; the other two keep running.
+    // Awake clock for InsertGate, in milliseconds: stops while the machine
+    // sleeps or hibernates (GetTickCount64 keeps running).
     ULONGLONG AwakeMs()
     {
         ULONGLONG ull = 0;
         return QueryUnbiasedInterruptTime(&ull) ? ull / 10000 : GetTickCount64();
-    }
-
-    ULONGLONG SystemMs()
-    {
-        FILETIME ft;
-        GetSystemTimeAsFileTime(&ft);
-        ULARGE_INTEGER uli;
-        uli.LowPart = ft.dwLowDateTime;
-        uli.HighPart = ft.dwHighDateTime;
-        return uli.QuadPart / 10000;
     }
 
     // GUID_DEVINTERFACE_VOLUME. Not taken from ntddstor.h: with initguid.h
@@ -291,7 +281,7 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     // Sticks that appear right after start-up or a sleep do not count as
     // plugged in (no one-shot logon); see InsertGate.h.
     usbkey::InsertGate gate;
-    gate.Start(AwakeMs(), GetTickCount64(), SystemMs());
+    gate.Start(AwakeMs(), GetTickCount64());
 
     DWORD dwWasMask = usbkey::KeyDriveMask();
     DWORD dwBurstStart = 0;
@@ -305,9 +295,9 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         }
         DWORD dwTimeout = fBurst ? kBurstIntervalMs : (hNotify ? kIdlePollMs : kNoNotificationPollMs);
         DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, dwTimeout);
-        if (gate.Tick(AwakeMs(), GetTickCount64(), SystemMs()))
+        if (gate.Tick(AwakeMs(), GetTickCount64()))
         {
-            Trace(L"W woke from sleep (or clock changed): new sticks wait for the curtain");
+            Trace(L"W woke from sleep: new sticks wait for the curtain");
         }
         if (dwWait == WAIT_OBJECT_0 + 1)
         {
