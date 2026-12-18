@@ -43,14 +43,17 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
          izleme açılmaz). **Yapıldı (`security-audit-2`, N6):** `FOLDERID_ProgramData`; klasör handle'ı
          silme paylaşımı olmadan açık tutuluyor, dosyanın gerçek yolu klasörünkiyle karşılaştırılıyor.
-       - **Audit 2026-12-15, düzeltildi (`security-audit-2`), VM'de dene:**
+       - **Audit 2026-12-15, düzeltildi (`security-audit-2`), Win11 VM'de doğrulandı (2026-12-18, CI build):**
          - N1: kurulum ve kaldırma, paket klasörünü (ve üstündeki klasörleri) başka hesaplar değiştirebiliyorsa
-           durur. Dene: `C:\Paket` (Authenticated Users değiştirebilir) reddedilmeli, İndirilenler geçmeli, FAT
-           bellekten kurulum reddedilmeli. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 7).
+           durur. `C:\Paket` (Authenticated Users) ve FAT bellek (Everyone) reddedildi, kaldırma da FAT'tan
+           reddedildi; İndirilenler'den kurulum geçti. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 7).
          - N2: kayıt silinemezse blok kaldırılmıyor; kaldırma `--remove-all` başarısızsa Blocked/Enrolled
            listelerini bırakıyor ve "anahtar işe yaramaz" yerine parolaların hâlâ durduğunu söylüyor.
+           VM: `StickInKey.exe`'siz klasörden kaldırma uyarı + çıkış 1 verdi, Enrolled kaldı; ardından
+           `--remove-all` ve normal kaldırma listeleri temizledi. `DeleteRecord` hatası VM'de üretilemedi (birim testi var).
          - N5: `winlogin.key` NTFS'te yalnız SYSTEM ve Administrators okuyabilecek ACL ile yazılıyor (FAT'ta etkisiz).
-           Dene: NTFS bellekte başka bir standart kullanıcı dosyayı okuyamamalı, giriş yine çalışmalı.
+           VM: `icacls` yalnız SY/BA gösterdi; `deneme` olarak açma "erişim reddedildi"; perde kalkınca bellekle giriş çalıştı.
+         - N6: trace yeni DLL ile `C:\ProgramData\StickIn\trace.log`'a yazıldı (ProgramData başka sürücüde denenmedi).
        - **Audit 2026-12-15, açık (davranışı VM'de görmeden düzeltilmez):**
          - N3: UI thread'inde zaman aşımsız USB G/Ç (yukarıdaki ilk ertelenen madde ile aynı kök).
          - N4: `InsertGate` Modern Standby'ı fark etmeyebilir (S0'da `QueryUnbiasedInterruptTime` ilerliyorsa).
