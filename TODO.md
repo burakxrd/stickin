@@ -35,16 +35,27 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          kendi kendine giriş yapmadı, perde kalkınca giriş oldu; 20 sn'den sonra takılan bellek hemen girdi. VM'de
          S3 uyku yok (grafik sürücüsü), uyku gerçek donanımda denenecek. Ölçümde sistem saati, saat eşitlemesi
          yüzünden dakikada bir 1-2 sn kayıyor ve kapıyı uykusuz kapatıyordu; kapı artık yalnız tick ile uyanık
-         saatin farkına bakıyor (60d790b; hazırda bekleme yine yakalandı, 5 dk'da yanlış alarm yok).
+         saatin farkına bakıyor (60d790b; hazırda bekleme yine yakalandı, 5 dk'da yanlış alarm yok). Bellek
+         takılırken G/Ç yükünde watcher tick ile uyanık saat arasında da 2 sn'lik gidip gelen sapmalar gördü;
+         artık uyanık saatle aynı sayaçtan `QueryInterruptTime` birlikte okunuyor, arada thread bekletildiyse
+         tekrar okunuyor (VM: bellek takıp çıkarırken hiç yanlış alarm yok).
        - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
          Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
-         Advise'dan sonraki ilk birkaç yüz ms'yi yok say.
+         Advise'dan sonraki ilk birkaç yüz ms'yi yok say. **Yapıldı (`security-audit-2`):** taban Initialize'da
+         da alınıyor, Advise'dan sonraki 500 ms sayılmıyor. VM: Win+L 1,5 sn basılı tutulunca kilitli kaldı,
+         perde kalkınca giriş oldu.
        - G/Ç'de takılan aygıtta her kilitlemede 3 sn UI donması ve sızan bir thread (`CancelSynchronousIo`
          veya tek, uzun ömürlü watcher).
        - Herhangi bir `winlogin.key` dosyalı bellek, başarısız girişten sonraki bastırmayı tüm kutucuklarda
          kaldırıyor; olay 102 sınırsız. Bastırmayı sadece kendi SID/seri no'lu belleği gelen kutucukta kaldır.
+         **Yapıldı (`security-audit-2`):** watcher takılan sürücülerin maskesini iletiyor, bastırma yalnız
+         o kullanıcının kaydını gerçekten açan bellekle kalkıyor (`CheckKeyOnDrives`). VM: giriş saati kısıtlı
+         hesapta A ile başarısız giriş, B'deki aynı SID'li eski anahtar yeni deneme başlatmadı, A'yı yeniden
+         takmak başlattı.
        - Tool dahili SD kart okuyucu gibi kalıcı `DRIVE_REMOVABLE` sürücüleri listeliyor: sabit/USB dışı
-         sürücüde uyarı ve onay.
+         sürücüde uyarı ve onay. **Yapıldı (`security-audit-2`):** USB veri yolunda olmayan sürücü listede
+         işaretli, seçilince uyarı ve onay (okuyucu her kart için aynı seri no'yu bildirebilir). Kart
+         okuyucusuz VM'de denenmedi; gerçek donanımda dene (madde 5).
        - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
          izleme açılmaz). **Yapıldı (`security-audit-2`, N6):** `FOLDERID_ProgramData`; klasör handle'ı
          silme paylaşımı olmadan açık tutuluyor, dosyanın gerçek yolu klasörünkiyle karşılaştırılıyor.
