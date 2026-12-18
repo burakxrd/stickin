@@ -11,9 +11,9 @@
 //
 // Sleep is noticed by comparing two clocks: the awake clock
 // (QueryUnbiasedInterruptTime) stops while the machine sleeps or hibernates,
-// the tick count keeps going. The system time is not used: time sync moves
-// it against the other two by a second or more now and then (every minute or
-// two in a VM), which closed the gate with no sleep at all.
+// the interrupt time keeps going. The system time is not used: time sync
+// moves it against the other two by a second or more now and then (every
+// minute or two in a VM), which closed the gate with no sleep at all.
 //
 // Header only and free of Windows calls so the tests can drive it with
 // made-up times.
@@ -29,7 +29,7 @@ namespace usbkey
         static constexpr unsigned long long kSleepJumpMs = 2000;
 
         // All times in milliseconds. awakeMs: time the machine was awake;
-        // tickMs: time since start-up, sleep included.
+        // tickMs: time since start-up, sleep included (interrupt time).
         void Start(unsigned long long awakeMs, unsigned long long tickMs)
         {
             _tickBias = tickMs - awakeMs;
