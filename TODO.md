@@ -31,6 +31,11 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          saati) anlaşılıyor. **Gerçek donanımda dene:** uyku, hazırda bekleme, hızlı başlatmalı ve soğuk açılış
          (bellek takılı), Win+L'den 20 sn sonra takma (hemen giriş olmalı), trace'te "woke from sleep" satırı.
          Bilinen sınır: açılışta bellek LogonUI'den 20 sn'den de geç bağlanırsa yine takılmış sayılır.
+         **Win11 VM (2026-12-18):** hazırda bekleme (iki kez) ve hızlı başlatmalı kapatıp açma, bellek takılıyken
+         kendi kendine giriş yapmadı, perde kalkınca giriş oldu; 20 sn'den sonra takılan bellek hemen girdi. VM'de
+         S3 uyku yok (grafik sürücüsü), uyku gerçek donanımda denenecek. Ölçümde sistem saati, saat eşitlemesi
+         yüzünden dakikada bir 1-2 sn kayıyor ve kapıyı uykusuz kapatıyordu; kapı artık yalnız tick ile uyanık
+         saatin farkına bakıyor (60d790b; hazırda bekleme yine yakalandı, 5 dk'da yanlış alarm yok).
        - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
          Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
          Advise'dan sonraki ilk birkaç yüz ms'yi yok say.
@@ -64,7 +69,8 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          siliyor (eski kod aynı durumda "Halen varolan bir dosya oluşturulamaz" ile durdu, yenisi geçti). Sıklığın
          eski değeri `HKLM\SOFTWARE\StickIn\SavedRestoreFrequency`'de; kurulum geri yükleme noktası sırasında
          öldürülünce sonraki kurulum değeri geri koydu.
-4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
+4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku (S3, gerçek donanımda; hazırda bekleme VM'de yapıldı,
+       madde 3), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
        USB hub, kart okuyucu, USB-C adaptör.
 6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
