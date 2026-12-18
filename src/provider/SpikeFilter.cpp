@@ -20,6 +20,15 @@ DWORD SpikeHideValue()
     return v;
 }
 
+static bool InAllowList(const WCHAR* clsid)
+{
+    WCHAR list[1024] = {};
+    DWORD cb = sizeof(list) - sizeof(WCHAR);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\StickIn", L"SpikeAllow", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                     nullptr, list, &cb) != ERROR_SUCCESS) return false;
+    return StrStrIW(list, clsid) != nullptr;
+}
+
 class CSpikeFilter : public ICredentialProviderFilter
 {
 public:
@@ -44,7 +53,7 @@ public:
             BOOL allow = TRUE;
             if (hide != 0 && !IsEqualGUID(rgclsidProviders[i], CLSID_StickIn))
             {
-                allow = (hide == 2 && IsEqualGUID(rgclsidProviders[i], CLSID_PwdProv)) ? TRUE : FALSE;
+                allow = ((hide == 2 && IsEqualGUID(rgclsidProviders[i], CLSID_PwdProv)) || InAllowList(sz)) ? TRUE : FALSE;
             }
             Trace(L"F   %s in=%d out=%d", sz, rgbAllow[i], allow);
             rgbAllow[i] = allow;
