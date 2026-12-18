@@ -85,8 +85,9 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
        USB hub, kart okuyucu, USB-C adaptör.
 6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
-7. [ ] **Yayın hazırlığı:** `SECURITY.md` + GitHub private vulnerability reporting, README'ye kısa tehdit modeli /
-       bilinen sınırlar, tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
+7. [ ] **Yayın hazırlığı:** ~~`SECURITY.md`~~ (yazıldı) + GitHub private vulnerability reporting (repo public
+       olunca ayarlardan açılmalı; SECURITY.md oraya yönlendiriyor), ~~README'ye kısa tehdit modeli /
+       bilinen sınırlar~~ (README "Tehdit modeli"), tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
        veya SignPath OSS).
 8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
 

@@ -11,7 +11,8 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 - Sonuç:
   - USB tek başına parolayı vermez.
   - Anahtar dosyası başka bir flash'a kopyalanırsa çalışmaz (seri no farklı). Seri no gizli değildir ve
-    bazı ucuz bellek modellerinde aynıdır; kart okuyucuda kartın değil okuyucunun serisidir. Asıl sır
+    bazı ucuz bellek modellerinde aynıdır; kart okuyucuda kartın değil okuyucunun serisi olabilir (tool USB
+    dışı sürücüde uyarır ve onay ister). Asıl sır
     token'dır: belleği kaybetmek, parolayı kaybetmek gibi düşünülmeli (anahtarı tool ile kaldırın).
   - Makinedeki sıradan programlar kaydı okuyamaz.
 - **Hesap kilitlenmez:** USB'deki parola reddedilirse (ör. Windows parolası değişti) o kayıt bloklanır
@@ -68,6 +69,35 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
   kaydı siler: LSA bir sırrın önceki değerini ayrıca saklar, StickIn bu kopyanın üstüne de yeni kaydı yazar.
 - USB'deki `winlogin.key` bir link (symlink/junction) ise kullanılmaz; tool da anahtarı link üzerinden yazmaz.
 - Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
+
+### Tehdit modeli
+
+StickIn kilit ekranındaki parolayı bir bellekle değiştirir; bellek bir ev anahtarı gibidir. Ayrıntılar yukarıda
+ve "Sınırlamalar"da.
+
+**Korur:**
+- **Belleği bulan biri** bilgisayara erişemiyorsa hiçbir şey elde etmez: bellekte parola yok, sadece token var.
+- **Anahtar dosyasının kopyası** başka bir bellekte çalışmaz (donanım seri no'ya bağlı).
+- **Bu bilgisayardaki standart kullanıcılar** kaydı (LSA), iz klasörünü ve olay günlüğünü değiştiremez veya
+  okuyamaz; NTFS bellekteki anahtar dosyasını okuyamaz; kurulum paketi onların değiştirebildiği bir klasördeyse
+  kurulum ve kaldırma durur.
+- **Eskimiş parola** hesabı kilitlemez: tek ret kaydı bloklar.
+- **Uyanma ve açılış:** bellek takılı bırakılsa da kilit ekranı perdesi kalkmadan giriş olmaz.
+
+**Korumaz:**
+- **Bellek takılıyken bilgisayarın başına geçen biri** perdeyi kaldırıp girer. Belleği takılı bırakmayın.
+- **Bilgisayar ve bellek birlikte** çalınırsa ve disk şifreli değilse parola çıkarılabilir. BitLocker kullanın.
+- **Bellek klonu:** seri no gizli değil; seri no'yu taklit eden bir aygıta token'ın kopyası konursa çalışır.
+  FAT/exFAT bellekte dosya izni yok: belleği okuyabilen her program token'ı kopyalayabilir.
+- **Yönetici veya SYSTEM yetkisiyle çalışan kötü amaçlı yazılım** her şeye erişir; StickIn bunu engellemez.
+- **Konsolu uzaktan süren araçlar** (TeamViewer, AnyDesk, VNC, Hızlı Yardım) başındaki kişiden ayırt edilemez.
+- **İndirilen paketin değiştirilmesi:** dosyalar henüz kod imzalı değil; sürümdeki `SHA256SUMS` ile karşılaştırın.
+
+**Bilinen açık konular:** anahtar okuma ve USB sorgusu kilit ekranının UI thread'inde ve zaman aşımsız; G/Ç'de
+takılan kötü niyetli bir aygıt kilit ekranını (parola ve PIN dahil) dondurabilir, çıkarılınca düzelir. Modern
+Standby'lı makinelerde uyanmanın fark edilmesi henüz denenmedi.
+
+Güvenlik açığı bildirmek için: [SECURITY.md](SECURITY.md).
 
 ### Perde ve autologon (Windows 11 ve 10'da gözlenen)
 
