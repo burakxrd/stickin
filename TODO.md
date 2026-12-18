@@ -94,6 +94,23 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        veya SignPath OSS).
 8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
 
+## Sonraki özellik: parola + USB bellek (2FA)
+
+Karar (2026-12-18): sadece USB ile giriş testleri burada bitti. Yeni seçenek: kilit ekranı hem parolayı hem
+belleği istesin. Sadece-USB modu da seçenek olarak kalabilir. Tasarımda düşünülecekler:
+
+- **Parola makinede saklanmaz:** kullanıcı parolayı yazar, provider belleği doğrular ve ikisi tamamsa
+  parolayı Windows'a gönderir. LSA kaydı yerine bellekteki token + seri no ile doğrulanacak bir kayıt
+  (ör. HMAC) yeter; parola değişince anahtar bozulmaz.
+- **Gerçek 2FA için diğer yollar kapanmalı:** Windows'un parola ve PIN tile'ları açık kaldıkça bellek
+  atlanabilir. `ICredentialProviderFilter` ile onları gizlemek gerekir; bu dışarıda kalma riskini büyütür
+  (bellek kaybı, bozuk DLL). Kurtarma yolu şart: ör. yönetici için kurtarma kodu, Güvenli Mod'da filtre
+  kapalı, README kurtarma adımları.
+- **Kapsam sınırı:** filtre sadece bu bilgisayarın kilit ekranını korur. RDP, ağ paylaşımı, `runas` ve
+  Microsoft hesabının web girişi yine yalnız parola ister; README'de açıkça yazılmalı.
+- **Kurulum/tool:** mod seçimi (sadece USB / parola + USB), kullanıcı başına mı makine başına mı.
+- Mevcut koddan kalanlar: bellek algılama, InsertGate, blok mantığı, olay günlüğü, kurulum güvenlik kontrolleri.
+
 ## Yapıldı (usb-key-v2)
 
 - [x] USB'de parola yok; LSA private data + AES-256-GCM, anahtar token + USB donanım seri no + SID'den türetiliyor (DPAPI `LOCAL_MACHINE` kaldırıldı).
