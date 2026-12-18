@@ -81,7 +81,10 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          eski değeri `HKLM\SOFTWARE\StickIn\SavedRestoreFrequency`'de; kurulum geri yükleme noktası sırasında
          öldürülünce sonraki kurulum değeri geri koydu.
 4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku (S3, gerçek donanımda; hazırda bekleme VM'de yapıldı,
-       madde 3), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
+       madde 3). ~~README'deki "LogonUI açılmazsa" kurtarma adımları~~ **Win11 VM'de denendi (2026-12-18):**
+       WinRE Komut İstemi'nde README komutları birebir çalıştı, sonraki açılışta LogonUI StickIn'i yüklemedi
+       (BitLocker kapalı, hesap sorulmadı). Açılışı iki kez kesmek tanılamayı başlattı ama 26100 menüyü
+       göstermeden normal açıldı; README'ye kurtarma USB'si yolu eklendi. Çöken bir DLL ile denenmedi.
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
        USB hub, kart okuyucu, USB-C adaptör.
 6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").

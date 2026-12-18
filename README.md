@@ -204,12 +204,21 @@ Elle: `StickInKey.exe` → `[2]`, sonra `Unregister.reg`, oturumu kapatıp açt�
 
 Bu provider parola tile'ını gizlemez, normalde parola ile giriş hep mümkündür. LogonUI çökerse:
 
-1. Giriş ekranında Shift basılıyken **Yeniden başlat** → Sorun gider → Gelişmiş seçenekler → Komut İstemi.
-2. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
-3. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
-4. `reg unload HKLM\OFF`, yeniden başlat.
+1. Kurtarma ekranını açın: giriş ekranı geliyorsa Shift basılıyken **Yeniden başlat**. Hiç gelmiyorsa açılışı
+   (Windows logosu görününce) güç düğmesine basılı tutarak üst üste iki kez kesin; üçüncü açılışta Windows tanılama
+   yapar ve "Otomatik Onarım" ekranında **Gelişmiş seçenekler**'i sunar. Windows 11'in yeni sürümleri (26100,
+   VM'de denendi) tanılamadan sonra bir sorun bulamazsa menüyü göstermeden normal açılabilir; o zaman başka bir
+   bilgisayarda hazırlanan Windows kurulum veya kurtarma USB'sinden açıp **Bilgisayarınızı onarın** seçin.
+2. Sorun Gider → Gelişmiş seçenekler. En kolayı **Sistem Geri Yükleme**: kurulumun oluşturduğu "Takgir
+   kurulumundan önce" noktasını seçin. O nokta yoksa veya işe yaramazsa **Komut İstemi** ile devam edin.
+3. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
+4. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
+5. `reg unload HKLM\OFF`, sonra `wpeutil reboot`.
 
-(WinRE'de sistem sürücüsü `C:` dışında bir harf alabilir, `dir D:\Windows` ile kontrol edin.)
+(WinRE'de sistem sürücüsü `C:` dışında bir harf alabilir, `dir D:\Windows` ile kontrol edin. Disk BitLocker ile
+şifreliyse Windows önce BitLocker kurtarma anahtarını ister; bazı sürümlerde Komut İstemi bir yönetici hesabının
+parolasını da sorar. Adımlar Windows 11 26100 WinRE'sinde denendi: StickIn kaydı silindi, sonraki açılışta LogonUI
+StickIn'i yüklemedi.)
 
 ## VM'de test planı
 
