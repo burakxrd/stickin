@@ -97,7 +97,16 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
 ## Sonraki özellik: parola + USB bellek (2FA)
 
 Karar (2026-12-18): sadece USB ile giriş testleri burada bitti. Yeni seçenek: kilit ekranı hem parolayı hem
-belleği istesin. Sadece-USB modu da seçenek olarak kalabilir. Tasarımda düşünülecekler:
+belleği istesin. Sadece-USB modu da seçenek olarak kalabilir.
+
+**Akış (kullanıcının tarifi):** seçenek açıkken bellek takılır, tile parola sorar. Bellek veya parola hatalıysa
+tek ve aynı mesaj çıkar: "USB bellek veya parola hatalı" (hangisinin hatalı olduğu söylenmez).
+- Bellek geçersizse parola Windows'a hiç gönderilmez (hesabın yanlış parola sayacı boşuna artmasın), ama
+  kullanıcıya yine aynı mesaj gösterilir.
+- Parola hatasını Windows söyler (ReportResult); yanlış parola sayacı ve hesap kilitleme politikası normal
+  işler. Sadece-USB modundaki "tek retten sonra blok" burada gerekmez, parola her seferinde elle yazılıyor.
+
+Tasarımda düşünülecekler:
 
 - **Parola makinede saklanmaz:** kullanıcı parolayı yazar, provider belleği doğrular ve ikisi tamamsa
   parolayı Windows'a gönderir. LSA kaydı yerine bellekteki token + seri no ile doğrulanacak bir kayıt
