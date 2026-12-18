@@ -12,16 +12,8 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        **Yapıldı (2026-12-15, 7260746):** doğrulanmış açık yok; önceki düzeltmelerin hepsi yerinde. Windows'ta
        denenmesi gereken 6 aday çıktı (N1-N6). Rapor repo dışında: `~/security-audit-skill/stickin/run-1/`.
        Windows'suz düzeltilebilen dördü `security-audit-2` branch'inde (bkz. madde 3), ikisi açık.
-2. [ ] **Ertelenen inceleme bulguları:**
-       - Anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde: durumu watcher thread'de önbelleğe al
-         (G/Ç'de bekleten aygıt kilit ekranını dondurmasın).
-       - `UnlockPassword` 8 bellekle sınırlı: 26 yap, kullanıcının SID'sini taşıyan bellekleri önce dene.
-         **Yapıldı (`security-audit-fixes`):** 26 oldu; 26 sınırıyla her bellek denendiği için sıralama gerekmiyor.
-       - Kaldırma silinmiş hesapların LSA kayıtlarını bırakıyor: HKLM'de kayıtlı SID listesi tut, oradan sil.
-         **Yapıldı (`security-audit-fixes`):** `HKLM\SOFTWARE\StickIn\Enrolled`; bu sürümden önce oluşturulan
-         anahtarlar listede yok, onlar için anahtarı bir kez yeniden oluşturmak yeterli.
-       - Tool başka kullanıcının kaydını silmeden önce SID yerine hesap adını göstersin.
-         **Yapıldı (`security-audit-fixes`).**
+2. [x] **Ertelenen inceleme bulguları:** `security-audit-fixes`'te yapıldı (26 bellek, `Enrolled` SID listesi,
+       silmeden önce hesap adı). Kalan tek madde (UI thread'inde USB G/Ç) madde 3'teki N3 ile birleşti.
 3. [ ] **Audit bulgularının düzeltmesi** ve her düzeltmenin VM testi (FAT **ve** NTFS bellekle; 974d2eb dersi).
        Derin taramada (2026-12-11, `security-audit-fixes`) düzeltilenler PR #1'de. Karar veya donanım testi
        isteyen açık bulgular:
@@ -44,8 +36,6 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          Advise'dan sonraki ilk birkaç yüz ms'yi yok say. **Yapıldı (`security-audit-2`):** taban Initialize'da
          da alınıyor, Advise'dan sonraki 500 ms sayılmıyor. VM: Win+L 1,5 sn basılı tutulunca kilitli kaldı,
          perde kalkınca giriş oldu.
-       - G/Ç'de takılan aygıtta her kilitlemede 3 sn UI donması ve sızan bir thread (`CancelSynchronousIo`
-         veya tek, uzun ömürlü watcher).
        - Herhangi bir `winlogin.key` dosyalı bellek, başarısız girişten sonraki bastırmayı tüm kutucuklarda
          kaldırıyor; olay 102 sınırsız. Bastırmayı sadece kendi SID/seri no'lu belleği gelen kutucukta kaldır.
          **Yapıldı (`security-audit-2`):** watcher takılan sürücülerin maskesini iletiyor, bastırma yalnız
@@ -62,7 +52,7 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        - **Audit 2026-12-15, düzeltildi (`security-audit-2`), Win11 VM'de doğrulandı (2026-12-18, CI build):**
          - N1: kurulum ve kaldırma, paket klasörünü (ve üstündeki klasörleri) başka hesaplar değiştirebiliyorsa
            durur. `C:\Paket` (Authenticated Users) ve FAT bellek (Everyone) reddedildi, kaldırma da FAT'tan
-           reddedildi; İndirilenler'den kurulum geçti. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 7).
+           reddedildi; İndirilenler'den kurulum geçti. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 6).
          - N2: kayıt silinemezse blok kaldırılmıyor; kaldırma `--remove-all` başarısızsa Blocked/Enrolled
            listelerini bırakıyor ve "anahtar işe yaramaz" yerine parolaların hâlâ durduğunu söylüyor.
            VM: `StickInKey.exe`'siz klasörden kaldırma uyarı + çıkış 1 verdi, Enrolled kaldı; ardından
@@ -71,7 +61,9 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
            VM: `icacls` yalnız SY/BA gösterdi; `deneme` olarak açma "erişim reddedildi"; perde kalkınca bellekle giriş çalıştı.
          - N6: trace yeni DLL ile `C:\ProgramData\StickIn\trace.log`'a yazıldı (ProgramData başka sürücüde denenmedi).
        - **Audit 2026-12-15, açık (davranışı VM'de görmeden düzeltilmez):**
-         - N3: UI thread'inde zaman aşımsız USB G/Ç (yukarıdaki ilk ertelenen madde ile aynı kök).
+         - N3: anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde, zaman aşımsız. G/Ç'de takılan aygıtta
+           her kilitlemede 3 sn UI donması ve sızan bir thread. Çözüm: durumu watcher thread'de önbelleğe al
+           (`CancelSynchronousIo` veya tek, uzun ömürlü watcher).
          - N4: `InsertGate` Modern Standby'ı fark etmeyebilir (S0'da `QueryUnbiasedInterruptTime` ilerliyorsa).
            Önce Modern Standby'lı makinede trace ile ölç; sonra hangi güç bildirimiyle kapının kapanacağına karar ver.
        - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyordu; geri yükleme noktası sıklık ayarı
@@ -87,38 +79,55 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
        göstermeden normal açıldı; README'ye kurtarma USB'si yolu eklendi. Çöken bir DLL ile denenmedi.
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
        USB hub, kart okuyucu, USB-C adaptör.
-6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
-7. [ ] **Yayın hazırlığı:** ~~`SECURITY.md`~~ (yazıldı) + GitHub private vulnerability reporting (repo public
+6. [ ] **Yayın hazırlığı:** ~~`SECURITY.md`~~ (yazıldı) + GitHub private vulnerability reporting (repo public
        olunca ayarlardan açılmalı; SECURITY.md oraya yönlendiriyor), ~~README'ye kısa tehdit modeli /
-       bilinen sınırlar~~ (README "Tehdit modeli"), tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
+       bilinen sınırlar~~ (README "Tehdit modeli"), ~~tool'a "yeni sürüm var" kontrolü~~
+       (2FA'daki "StickIn ağa çıkmaz" sözüyle çelişiyor; kaldırılacak ya da tool'da kapalı başlayan seçenek olacak,
+       2FA tasarımında karar), kod imzalama kararı (ücretli sertifika
        veya SignPath OSS).
-8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
+7. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
 
-## Sonraki özellik: parola + USB bellek (2FA)
+## Sonraki projeler (sırayla)
 
-Karar (2026-12-18): sadece USB ile giriş testleri burada bitti. Yeni seçenek: kilit ekranı hem parolayı hem
-belleği istesin. Sadece-USB modu da seçenek olarak kalabilir.
+### Proje 1: parola + USB bellek (2FA)
 
-**Akış (kullanıcının tarifi):** seçenek açıkken bellek takılır, tile parola sorar. Bellek veya parola hatalıysa
-tek ve aynı mesaj çıkar: "USB bellek veya parola hatalı" (hangisinin hatalı olduğu söylenmez).
-- Bellek geçersizse parola Windows'a hiç gönderilmez (hesabın yanlış parola sayacı boşuna artmasın), ama
-  kullanıcıya yine aynı mesaj gösterilir.
-- Parola hatasını Windows söyler (ReportResult); yanlış parola sayacı ve hesap kilitleme politikası normal
-  işler. Sadece-USB modundaki "tek retten sonra blok" burada gerekmez, parola her seferinde elle yazılıyor.
+Karar (2026-12-18): sadece USB ile giriş testleri burada bitti. Yeni mod: kilit ekranı hem parolayı hem belleği
+istesin. Sadece-USB modu seçenek olarak kalır. Tasarım konuşması sürüyor; onaylanınca tasarım belgesi
+`docs/superpowers/specs/` altına gelecek.
 
-Tasarımda düşünülecekler:
+Kararlar:
+- **Akış:** bellek takılır, tile parola sorar. Bellek veya parola hatalıysa tek ve aynı mesaj: "USB bellek veya
+  parola hatalı" (hangisi olduğu söylenmez). Bellek geçersizse parola Windows'a hiç gönderilmez (yanlış parola
+  sayacı boşuna artmasın). Parola hatasını Windows söyler (ReportResult); sayaç ve hesap kilitleme politikası
+  normal işler. Sadece-USB modundaki "tek retten sonra blok" bu modda yok.
+- **Parola makinede saklanmaz:** LSA'da şifreli parola yerine bellekteki token + seri no ile doğrulanan kayıt
+  (ör. HMAC); parola değişince anahtar bozulmaz.
+- **Gerçek 2FA:** Windows'un parola ve PIN tile'ları `ICredentialProviderFilter` ile gizlenir. Filtre kullanıcı
+  ayırt etmediği için mod makine geneli; tool kaydı olmayan hesap varken modu açmamalı.
+- **Kurtarma: TOTP (yalnız kurtarma, RFC 6238).** Bellek bozuk/kayıp: StickIn tile'ında parola + TOTP ile giriş.
+  Parola unutuldu: bellek ya da TOTP, Windows'un tile'larını bir giriş için geri açar (parola sıfırlama
+  bağlantısı görünsün). Yedek bellek de seçenek. Son çare README'deki WinRE adımları. Kurtarma kodları yok.
+- **Açılış tatbikatı (zorunlu):** filtre açılmadan önce kilit ekranında parola + bellek ve (bellek çıkarılmış)
+  parola + TOTP ile birer gerçek giriş; tool adım adım yönlendirir. Bitmeden Windows'un tile'ları görünür kalır.
+- **Aylık tatbikat (isteğe bağlı):** tool'da işaretlenir; hatırlatmayı kilit ekranındaki tile yapar, atlanabilir.
+- **Güven:** DLL ve tool ağ kodu içermez; CI ağ kütüphanesi import eden build'i kırar, README `dumpbin /imports`
+  ile doğrulamayı anlatır. TOTP gizli anahtarı yalnız QR'da görünür ve LSA'da durur. Bozuk/eksik DLL'de filtre de
+  yüklenmez, Windows'un yolları açılır. Güvenli Mod davranışı VM'de ölçülüp README'ye yazılacak.
+- **Kapsam sınırı (README'de açık):** yalnız bu bilgisayarın kilit ekranı. RDP, ağ paylaşımı, `runas`, Microsoft
+  hesabının web girişi yalnız parola ister. BitLocker yoksa fiziksel erişimi olan WinRE'den geçer.
+- Mevcut koddan kalanlar: bellek algılama, InsertGate, olay günlüğü, kurulum güvenlik kontrolleri.
 
-- **Parola makinede saklanmaz:** kullanıcı parolayı yazar, provider belleği doğrular ve ikisi tamamsa
-  parolayı Windows'a gönderir. LSA kaydı yerine bellekteki token + seri no ile doğrulanacak bir kayıt
-  (ör. HMAC) yeter; parola değişince anahtar bozulmaz.
-- **Gerçek 2FA için diğer yollar kapanmalı:** Windows'un parola ve PIN tile'ları açık kaldıkça bellek
-  atlanabilir. `ICredentialProviderFilter` ile onları gizlemek gerekir; bu dışarıda kalma riskini büyütür
-  (bellek kaybı, bozuk DLL). Kurtarma yolu şart: ör. yönetici için kurtarma kodu, Güvenli Mod'da filtre
-  kapalı, README kurtarma adımları.
-- **Kapsam sınırı:** filtre sadece bu bilgisayarın kilit ekranını korur. RDP, ağ paylaşımı, `runas` ve
-  Microsoft hesabının web girişi yine yalnız parola ister; README'de açıkça yazılmalı.
-- **Kurulum/tool:** mod seçimi (sadece USB / parola + USB), kullanıcı başına mı makine başına mı.
-- Mevcut koddan kalanlar: bellek algılama, InsertGate, blok mantığı, olay günlüğü, kurulum güvenlik kontrolleri.
+### Proje 2: etkileşimli tool
+
+Tool konsolda kalır ama etkileşimi Claude Code gibi olur: ok tuşlarıyla menüler, renk, anlık geri bildirim
+(Windows 10+ VT dizileri). Metinler teknik olmayan kullanıcı gözüyle sadeleşir ("deliye döndürmesin"; eski
+madde 6). Proje 1'in yeni ekranları (QR, tatbikat) baştan bu stilde yazılır, burada kalan ekranlar taşınır.
+
+### İleride (fikir)
+
+- **StickIn Linux (PAM modülü).** LUKS şart değil: LUKS yoksa düz parola da GRUB'da `init=/bin/bash` ile
+  geçilir, StickIn bunu daha kötü yapmaz; README'de sınır olarak yazılır. Başlamadan önce pam_usb (bakımı
+  süren fork) ile karşılaştır: eksiği neyse ona katkı da bir seçenek.
 
 ## Yapıldı (usb-key-v2)
 
@@ -167,8 +176,4 @@ Tasarımda düşünülecekler:
 - [x] Win32 yapılandırmaları kaldırıldı: sadece x64 (Win11 32 bit yok, 64 bit Windows 64 bit provider ister).
 - [x] Release: `v*` etiketiyle taslak release (zip + SHA256SUMS), dosyalarda sürüm bilgisi; public olunca attestation.
 - [x] LICENSE (MIT) ve Microsoft örneği için THIRD-PARTY-NOTICES.txt.
-- [ ] Güvenlik incelemesinden kalanlar: anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde (G/Ç'de bekleten
-      kötü niyetli bir aygıt kilit ekranını dondurabilir; durumu watcher thread'de önbelleğe al), `UnlockPassword` en
-      fazla 8 bellek deniyor (çok sayıda sahte bellek asılı gizler), kaldırma sadece var olan hesapların LSA kayıtlarını
-      siliyor (silinmiş hesapların kayıtları için HKLM'de SID listesi tut).
 - [ ] Linux'ta lokal derleme: `clang-cl` + `xwin` (opsiyonel, CI zaten derliyor).
