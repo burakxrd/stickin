@@ -58,10 +58,13 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          - N3: UI thread'inde zaman aşımsız USB G/Ç (yukarıdaki ilk ertelenen madde ile aynı kök).
          - N4: `InsertGate` Modern Standby'ı fark etmeyebilir (S0'da `QueryUnbiasedInterruptTime` ilerliyorsa).
            Önce Modern Standby'lı makinede trace ile ölç; sonra hangi güç bildirimiyle kapının kapanacağına karar ver.
-       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
-         pencere kapanırsa 0 kalabiliyor.
-4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
-       güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
+       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyordu; geri yükleme noktası sıklık ayarı
+         pencere kapanırsa 0 kalabiliyordu. **Düzeltildi (`security-audit-2`, c28347f), Win11 VM'de doğrulandı
+         (2026-12-18):** kilitli DLL `StickIn.dll.<id>.old` olarak kenara alınıyor, kurulum ve kaldırma bunları
+         siliyor (eski kod aynı durumda "Halen varolan bir dosya oluşturulamaz" ile durdu, yenisi geçti). Sıklığın
+         eski değeri `HKLM\SOFTWARE\StickIn\SavedRestoreFrequency`'de; kurulum geri yükleme noktası sırasında
+         öldürülünce sonraki kurulum değeri geri koydu.
+4. [ ] **Henüz denenmemiş Windows yolları (VM):** uyku/hazırda bekletmeden uyanma, README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
 5. [ ] **Gerçek bellek testi** (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
        USB hub, kart okuyucu, USB-C adaptör.
 6. [ ] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
