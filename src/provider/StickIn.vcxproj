@@ -29,6 +29,7 @@
     <ClCompile Include="StickInCredential.cpp" />
     <ClCompile Include="StickInProvider.cpp" />
     <ClCompile Include="Dll.cpp" />
+    <ClCompile Include="SpikeFilter.cpp" />
     <ClCompile Include="guid.cpp" />
     <ClCompile Include="Trace.cpp" />
     <ClCompile Include="helpers.cpp" />

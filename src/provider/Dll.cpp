@@ -19,11 +19,18 @@ HINSTANCE g_hinst = NULL; // global dll hinstance
 
 extern HRESULT StickIn_CreateInstance(__in REFIID riid, __deref_out void** ppv);
 EXTERN_C GUID CLSID_StickIn;
+extern HRESULT SpikeFilter_CreateInstance(REFIID riid, void** ppv);
+static const GUID& CLSID_SpikeFilterRef()
+{
+    static const GUID g = { 0x9ac994a0, 0xdddf, 0x495a, { 0xba, 0x14, 0xb3, 0x5a, 0x5c, 0xd1, 0x91, 0x9c } };
+    return g;
+}
+
 
 class CClassFactory : public IClassFactory
 {
 public:
-    CClassFactory() : _cRef(1)
+    CClassFactory(bool spike = false) : _cRef(1), _spike(spike)
     {
     }
 
@@ -57,7 +64,7 @@ public:
         HRESULT hr;
         if (!pUnkOuter)
         {
-            hr = StickIn_CreateInstance(riid, ppv);
+            hr = _spike ? SpikeFilter_CreateInstance(riid, ppv) : StickIn_CreateInstance(riid, ppv);
         }
         else
         {
@@ -85,6 +92,7 @@ private:
     {
     }
     long _cRef;
+    bool _spike;
 };
 
 HRESULT CClassFactory_CreateInstance(__in REFCLSID rclsid, __in REFIID riid, __deref_out void **ppv)
@@ -93,7 +101,12 @@ HRESULT CClassFactory_CreateInstance(__in REFCLSID rclsid, __in REFIID riid, __d
 
     HRESULT hr;
 
-    if (CLSID_StickIn == rclsid)
+    if (rclsid == CLSID_SpikeFilterRef())
+    {
+        CClassFactory* pcf = new(std::nothrow) CClassFactory(true);
+        if (pcf) { hr = pcf->QueryInterface(riid, ppv); pcf->Release(); } else hr = E_OUTOFMEMORY;
+    }
+    else if (CLSID_StickIn == rclsid)
     {
         CClassFactory* pcf = new(std::nothrow) CClassFactory();
         if (pcf)

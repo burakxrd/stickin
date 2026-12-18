@@ -37,7 +37,7 @@ namespace
     // come some seconds after the volume. A slow poll covers a missed event.
     constexpr DWORD kBurstIntervalMs = 250;
     constexpr DWORD kBurstLengthMs = 10000;
-    constexpr DWORD kIdlePollMs = 5000;
+    constexpr DWORD kIdlePollMs = 1000;
     constexpr DWORD kNoNotificationPollMs = 500; // when the PnP registration fails
     constexpr DWORD kStopWaitMs = 3000;
 
@@ -355,6 +355,18 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         }
         DWORD dwTimeout = fBurst ? kBurstIntervalMs : (hNotify ? kIdlePollMs : kNoNotificationPollMs);
         DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, dwTimeout);
+        {
+            static DWORD s_lastHide = 0xFFFFFFFF;
+            extern DWORD SpikeHideValue();
+            DWORD h = SpikeHideValue();
+            if (s_lastHide == 0xFFFFFFFF) s_lastHide = h;
+            else if (h != s_lastHide)
+            {
+                s_lastHide = h;
+                Trace(L"W SpikeHide changed to %lu: CredentialsChanged", h);
+                pEvents->CredentialsChanged(pShared->upAdviseContext);
+            }
+        }
         clocks = ReadGateClocks(pfnQueryInterruptTime);
         if (gate.Tick(clocks.awakeMs, clocks.runningMs))
         {

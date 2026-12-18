@@ -11,3 +11,14 @@ Windows Registry Editor Version 5.00
 [HKEY_CLASSES_ROOT\CLSID\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}\InprocServer32]
 @="C:\\Windows\\System32\\StickIn.dll"
 "ThreadingModel"="Apartment"
+
+; SPIKE filter
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Provider Filters\{9ac994a0-dddf-495a-ba14-b35a5cd1919c}]
+@="StickInSpikeFilter"
+
+[HKEY_CLASSES_ROOT\CLSID\{9ac994a0-dddf-495a-ba14-b35a5cd1919c}]
+@="StickInSpikeFilter"
+
+[HKEY_CLASSES_ROOT\CLSID\{9ac994a0-dddf-495a-ba14-b35a5cd1919c}\InprocServer32]
+@="C:\\Windows\\System32\\StickIn.dll"
+"ThreadingModel"="Apartment"
