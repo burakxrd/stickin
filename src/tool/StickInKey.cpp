@@ -203,6 +203,8 @@ namespace
         return hr;
     }
 
+    bool AskYesNo(PCWSTR pszQuestion);
+
     bool SelectUsbDrive(_Out_ usbkey::UsbDrive* pDrive)
     {
         usbkey::UsbDrive drives[26];
@@ -217,8 +219,9 @@ namespace
         wprintf(Tx(L"\nUSB drives:\n", L"\nUSB sürücüler:\n"));
         for (DWORD i = 0; i < cDrives; i++)
         {
-            wprintf(Tx(L" [%lu] %s  serial: %s\n", L" [%lu] %s  seri no: %s\n"), i + 1, drives[i].szRoot,
-                    drives[i].szSerial[0] ? drives[i].szSerial : Tx(L"(none)", L"(yok)"));
+            wprintf(Tx(L" [%lu] %s  serial: %s%s\n", L" [%lu] %s  seri no: %s%s\n"), i + 1, drives[i].szRoot,
+                    drives[i].szSerial[0] ? drives[i].szSerial : Tx(L"(none)", L"(yok)"),
+                    drives[i].fUsbBus ? L"" : Tx(L"  (not USB, e.g. a card reader)", L"  (USB değil, ör. kart okuyucu)"));
         }
 
         for (;;)
@@ -240,6 +243,23 @@ namespace
                                L"HATA: Bu bellek donanım seri numarası bildirmiyor, anahtar ona\n"
                                L"bağlanamaz. Başka bir USB bellek kullanın.\n"));
                     return false;
+                }
+                if (!pDrive->fUsbBus)
+                {
+                    // A built-in card reader may report its own serial for
+                    // every card, so the key file would work from any card
+                    // copied in that reader: the stick no longer proves much.
+                    wprintf(Tx(L"\nWARNING: %s is not a USB device (for example a built-in SD card reader).\n"
+                               L"Such a reader may report the same serial number for every card, so a copy of the\n"
+                               L"key file on another card could also unlock this PC. Use a USB stick if you can.\n",
+                               L"\nUYARI: %s bir USB aygıtı değil (ör. dahili SD kart okuyucu).\n"
+                               L"Böyle bir okuyucu her kart için aynı seri numarasını bildirebilir; anahtar dosyasının\n"
+                               L"başka bir karttaki kopyası da bu bilgisayarı açabilir. Mümkünse USB bellek kullanın.\n"),
+                            pDrive->szRoot);
+                    if (!AskYesNo(Tx(L"Use this drive anyway?", L"Yine de bu sürücü kullanılsın mı?")))
+                    {
+                        return false;
+                    }
                 }
                 return true;
             }
@@ -679,7 +699,13 @@ namespace
                                     pUsers[i].usri0_name, static_cast<unsigned long>(hr));
                         }
                     }
-                    usbkey::ClearBlock(pszSid);
+                    else
+                    {
+                        // No record: a leftover block entry is dropped. When a
+                        // record exists, DeleteRecord drops it only once the
+                        // record is really gone.
+                        usbkey::ClearBlock(pszSid);
+                    }
                     LocalFree(pszSid);
                 }
             }

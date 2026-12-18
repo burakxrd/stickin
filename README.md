@@ -11,7 +11,8 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 - Sonuç:
   - USB tek başına parolayı vermez.
   - Anahtar dosyası başka bir flash'a kopyalanırsa çalışmaz (seri no farklı). Seri no gizli değildir ve
-    bazı ucuz bellek modellerinde aynıdır; kart okuyucuda kartın değil okuyucunun serisidir. Asıl sır
+    bazı ucuz bellek modellerinde aynıdır; kart okuyucuda kartın değil okuyucunun serisi olabilir (tool USB
+    dışı sürücüde uyarır ve onay ister). Asıl sır
     token'dır: belleği kaybetmek, parolayı kaybetmek gibi düşünülmeli (anahtarı tool ile kaldırın).
   - Makinedeki sıradan programlar kaydı okuyamaz.
 - **Hesap kilitlenmez:** USB'deki parola reddedilirse (ör. Windows parolası değişti) o kayıt bloklanır
@@ -23,7 +24,7 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 |---|---|
 | Açılışta veya Win+L'de USB takılı | Kilit ekranı görünür. Perde kaydırılınca (tuş, tık veya kaydırma) Enter'a basmadan giriş yapılır. Sadece fare oynatmak perdeyi kaldırmaz, giriş de olmaz. |
 | Ekran açıkken USB takılır | Hemen giriş yapılır (bir kez). |
-| Uykudan / hazırda beklemeden dönüş, ya da ekran açıldıktan veya uyandıktan sonraki ilk 20 sn içinde beliren USB | Takılmış sayılmaz, kendi kendine giriş olmaz: Windows uyanınca belleği yeniden tanıtır, açılışta da geç bağlayabilir. Perde kaldırılınca giriş yapılır. Sistem saati değişince de 20 sn beklenir. |
+| Uykudan / hazırda beklemeden dönüş, ya da ekran açıldıktan veya uyandıktan sonraki ilk 20 sn içinde beliren USB | Takılmış sayılmaz, kendi kendine giriş olmaz: Windows uyanınca belleği yeniden tanıtır, açılışta da geç bağlayabilir. Perde kaldırılınca giriş yapılır. |
 | Perde, tile yüklenmeden kaldırıldı (ör. kurulumdan sonraki ilk kilitlemede yavaş açılış) | Otomatik giriş olmaz; giriş düğmesi odaklıdır, Enter veya Space ile girilir. |
 | Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
@@ -68,6 +69,35 @@ Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
   kaydı siler: LSA bir sırrın önceki değerini ayrıca saklar, StickIn bu kopyanın üstüne de yeni kaydı yazar.
 - USB'deki `winlogin.key` bir link (symlink/junction) ise kullanılmaz; tool da anahtarı link üzerinden yazmaz.
 - Kayıt makineye özel: tool'u USB'nin kullanılacağı bilgisayarda çalıştırın.
+
+### Tehdit modeli
+
+StickIn kilit ekranındaki parolayı bir bellekle değiştirir; bellek bir ev anahtarı gibidir. Ayrıntılar yukarıda
+ve "Sınırlamalar"da.
+
+**Korur:**
+- **Belleği bulan biri** bilgisayara erişemiyorsa hiçbir şey elde etmez: bellekte parola yok, sadece token var.
+- **Anahtar dosyasının kopyası** başka bir bellekte çalışmaz (donanım seri no'ya bağlı).
+- **Bu bilgisayardaki standart kullanıcılar** kaydı (LSA), iz klasörünü ve olay günlüğünü değiştiremez veya
+  okuyamaz; NTFS bellekteki anahtar dosyasını okuyamaz; kurulum paketi onların değiştirebildiği bir klasördeyse
+  kurulum ve kaldırma durur.
+- **Eskimiş parola** hesabı kilitlemez: tek ret kaydı bloklar.
+- **Uyanma ve açılış:** bellek takılı bırakılsa da kilit ekranı perdesi kalkmadan giriş olmaz.
+
+**Korumaz:**
+- **Bellek takılıyken bilgisayarın başına geçen biri** perdeyi kaldırıp girer. Belleği takılı bırakmayın.
+- **Bilgisayar ve bellek birlikte** çalınırsa ve disk şifreli değilse parola çıkarılabilir. BitLocker kullanın.
+- **Bellek klonu:** seri no gizli değil; seri no'yu taklit eden bir aygıta token'ın kopyası konursa çalışır.
+  FAT/exFAT bellekte dosya izni yok: belleği okuyabilen her program token'ı kopyalayabilir.
+- **Yönetici veya SYSTEM yetkisiyle çalışan kötü amaçlı yazılım** her şeye erişir; StickIn bunu engellemez.
+- **Konsolu uzaktan süren araçlar** (TeamViewer, AnyDesk, VNC, Hızlı Yardım) başındaki kişiden ayırt edilemez.
+- **İndirilen paketin değiştirilmesi:** dosyalar henüz kod imzalı değil; sürümdeki `SHA256SUMS` ile karşılaştırın.
+
+**Bilinen açık konular:** anahtar okuma ve USB sorgusu kilit ekranının UI thread'inde ve zaman aşımsız; G/Ç'de
+takılan kötü niyetli bir aygıt kilit ekranını (parola ve PIN dahil) dondurabilir, çıkarılınca düzelir. Modern
+Standby'lı makinelerde uyanmanın fark edilmesi henüz denenmedi.
+
+Güvenlik açığı bildirmek için: [SECURITY.md](SECURITY.md).
 
 ### Perde ve autologon (Windows 11 ve 10'da gözlenen)
 
@@ -154,7 +184,7 @@ Paket (CI artifact'i `stickin-x64`) tek klasördür. USB belleği takın ve `Ins
    istenir. Windows'un "24 saatte bir" sınırı bu tek çağrı için kaldırılır, oluşan nokta listede doğrulanır ve tarihi
    `HKLM\SOFTWARE\StickIn\RestorePointCreated` değerine yazılır. Sonraki kurulum ve güncellemeler bu notu görür
    ve yeni nokta denemez. Nokta oluşturulamazsa kurulum, kullanıcı açıkça onaylamadıkça yapılmaz.
-2. **Kurulum:** DLL `System32`'ye kopyalanır (eski DLL kilitliyse `.old` olarak yeniden adlandırılır), eski Microsoft
+2. **Kurulum:** DLL `System32`'ye kopyalanır (eski DLL kilitliyse `StickIn.dll.<id>.old` olarak kenara alınır; sonraki kurulum veya kaldırma bunları siler), eski Microsoft
    örnek CLSID'si silinir, provider kaydedilir.
 3. **USB anahtar:** istenirse `StickInKey.exe` hemen açılır: sürücü → kullanıcı → parola. Tool parolayı
    Windows'a doğrulatır ve sonunda anahtarı test eder.
@@ -174,12 +204,21 @@ Elle: `StickInKey.exe` → `[2]`, sonra `Unregister.reg`, oturumu kapatıp açt�
 
 Bu provider parola tile'ını gizlemez, normalde parola ile giriş hep mümkündür. LogonUI çökerse:
 
-1. Giriş ekranında Shift basılıyken **Yeniden başlat** → Sorun gider → Gelişmiş seçenekler → Komut İstemi.
-2. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
-3. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
-4. `reg unload HKLM\OFF`, yeniden başlat.
+1. Kurtarma ekranını açın: giriş ekranı geliyorsa Shift basılıyken **Yeniden başlat**. Hiç gelmiyorsa açılışı
+   (Windows logosu görününce) güç düğmesine basılı tutarak üst üste iki kez kesin; üçüncü açılışta Windows tanılama
+   yapar ve "Otomatik Onarım" ekranında **Gelişmiş seçenekler**'i sunar. Windows 11'in yeni sürümleri (26100,
+   VM'de denendi) tanılamadan sonra bir sorun bulamazsa menüyü göstermeden normal açılabilir; o zaman başka bir
+   bilgisayarda hazırlanan Windows kurulum veya kurtarma USB'sinden açıp **Bilgisayarınızı onarın** seçin.
+2. Sorun Gider → Gelişmiş seçenekler. En kolayı **Sistem Geri Yükleme**: kurulumun oluşturduğu "Takgir
+   kurulumundan önce" noktasını seçin. O nokta yoksa veya işe yaramazsa **Komut İstemi** ile devam edin.
+3. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
+4. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
+5. `reg unload HKLM\OFF`, sonra `wpeutil reboot`.
 
-(WinRE'de sistem sürücüsü `C:` dışında bir harf alabilir, `dir D:\Windows` ile kontrol edin.)
+(WinRE'de sistem sürücüsü `C:` dışında bir harf alabilir, `dir D:\Windows` ile kontrol edin. Disk BitLocker ile
+şifreliyse Windows önce BitLocker kurtarma anahtarını ister; bazı sürümlerde Komut İstemi bir yönetici hesabının
+parolasını da sorar. Adımlar Windows 11 26100 WinRE'sinde denendi: StickIn kaydı silindi, sonraki açılışta LogonUI
+StickIn'i yüklemedi.)
 
 ## VM'de test planı
 

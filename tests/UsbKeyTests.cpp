@@ -53,8 +53,8 @@ namespace
         using usbkey::InsertGate;
         const unsigned long long kHour = 3600000;
         InsertGate gate;
-        unsigned long long awake = 50000, tick = 90000, sys = 13400000000000ULL;
-        gate.Start(awake, tick, sys);
+        unsigned long long awake = 50000, tick = 90000;
+        gate.Start(awake, tick);
         Check(!gate.IsOpen(awake), L"insert gate: closed at start-up");
         Check(!gate.IsOpen(awake + InsertGate::kGraceMs - 1), L"insert gate: closed just before the grace ends");
 
@@ -64,8 +64,7 @@ namespace
         {
             awake += 5000;
             tick += 5000 + (i % 3) * 16;
-            sys += 5000 - (i % 2) * 15;
-            if (gate.Tick(awake, tick, sys))
+            if (gate.Tick(awake, tick))
             {
                 fJump = true;
             }
@@ -73,23 +72,22 @@ namespace
         Check(!fJump, L"insert gate: clock drift is not a sleep");
         Check(gate.IsOpen(awake), L"insert gate: open after the grace");
 
-        // Sleep: the awake clock stands still, the others move an hour.
+        // Sleep: the awake clock stands still, the tick count moves an hour.
         tick += kHour;
-        sys += kHour;
         awake += 100;
         tick += 100;
-        sys += 100;
-        Check(gate.Tick(awake, tick, sys), L"insert gate: sleep is noticed");
+        Check(gate.Tick(awake, tick), L"insert gate: sleep is noticed");
         Check(!gate.IsOpen(awake + 1000), L"insert gate: closed right after waking");
         Check(gate.IsOpen(awake + InsertGate::kGraceMs), L"insert gate: open again after the grace");
 
-        // Hibernation seen only by the tick count, and a system clock set back.
+        // A short hibernation (47 s, as measured in the Win11 VM), then a
+        // pass whose clocks are a second apart: only the first closes it.
         InsertGate gate2;
-        const unsigned long long kSys = 10 * kHour;
-        gate2.Start(1000, 1000, kSys);
-        Check(gate2.Tick(2000, 2000 + kHour, kSys + 1000), L"insert gate: tick jump alone closes it");
-        Check(gate2.Tick(30000, 30000 + kHour, kSys + 29000 - kHour), L"insert gate: clock set back closes it");
-        Check(!gate2.IsOpen(30000 + 5000), L"insert gate: closed after a clock change");
+        gate2.Start(1000, 1000);
+        Check(!gate2.Tick(30000, 30000), L"insert gate: steady clocks are not a sleep");
+        Check(gate2.Tick(31000, 31000 + 47000), L"insert gate: a short hibernation is noticed");
+        Check(!gate2.Tick(60000, 60000 + 47000 + 1200), L"insert gate: a 1.2 s step is not a sleep");
+        Check(gate2.IsOpen(31000 + InsertGate::kGraceMs), L"insert gate: open again after the grace");
     }
 
     // The language setting round-trips and wins over the Windows language.
@@ -247,6 +245,33 @@ namespace
         return fPrivate;
     }
 
+    // True if the file's ACL is protected and gives nothing to Users,
+    // Authenticated Users or Everyone.
+    bool IsPrivateFile(PCWSTR pszPath)
+    {
+        static BYTE sd[4096];
+        DWORD cb = 0;
+        PWSTR pszSddl = nullptr;
+        if (!GetFileSecurityW(pszPath, DACL_SECURITY_INFORMATION, sd, sizeof(sd), &cb) ||
+            !ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &pszSddl, nullptr))
+        {
+            return false;
+        }
+        bool fPrivate = wcsncmp(pszSddl, L"D:P", 3) == 0 &&
+                        wcsstr(pszSddl, L";BU)") == nullptr &&
+                        wcsstr(pszSddl, L";AU)") == nullptr &&
+                        wcsstr(pszSddl, L";WD)") == nullptr;
+        LocalFree(pszSddl);
+        return fPrivate;
+    }
+
+    // True if the Blocked list has an entry for this SID.
+    bool HasBlockEntry(PCWSTR pszSid)
+    {
+        return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\StickIn\\Blocked", pszSid, RRF_RT_ANY | RRF_SUBKEY_WOW6464KEY,
+                            nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+    }
+
     // Unlocks from the given sticks and compares the password.
     HRESULT Unlock(PCWSTR pszSid, const usbkey::UsbDrive* pDrives, DWORD cDrives,
                    PCWSTR pszWant, BYTE* pRecordId = nullptr)
@@ -297,6 +322,9 @@ namespace
         CheckHr(usbkey::ReadKeyFile(stick.drive.szRoot, &read), S_OK, L"read key file back");
         Check(wcscmp(read.szSid, pszSid) == 0 && memcmp(read.token, key.token, sizeof(key.token)) == 0,
               L"key file round trip keeps SID and token");
+        WCHAR szKeyPath[MAX_PATH];
+        StringCchPrintfW(szKeyPath, ARRAYSIZE(szKeyPath), L"%s%s", stick.drive.szRoot, usbkey::kKeyFileName);
+        Check(IsPrivateFile(szKeyPath), L"on NTFS only SYSTEM and Administrators can read the key file");
 
         usbkey::KeyFile key2;
         usbkey::NewKey(pszSid, &key2);
@@ -424,7 +452,9 @@ namespace
         CheckHr(usbkey::StoreRecord(newKey, a.drive.szSerial, szLong), S_OK, L"password at the limit is stored");
         CheckHr(Unlock(pszSid, &a.drive, 1, szLong), S_OK, L"password at the limit round trips");
 
+        CheckHr(usbkey::BlockRecord(pszSid, recordId), S_OK, L"BlockRecord before DeleteRecord");
         CheckHr(usbkey::DeleteRecord(pszSid), S_OK, L"DeleteRecord");
+        Check(!HasBlockEntry(pszSid), L"DeleteRecord clears the block once the record is gone");
         Check(!usbkey::IsEnrolled(pszSid), L"not enrolled after DeleteRecord");
         Check(!IsNoted(pszSid), L"DeleteRecord drops the note");
         CheckHr(Unlock(pszSid, &a.drive, 1, szLong), usbkey::E_USBKEY_NOT_ENROLLED, L"deleted record is NOT_ENROLLED");

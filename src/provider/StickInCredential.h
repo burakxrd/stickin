@@ -103,13 +103,9 @@ public:
     // session failed (see _fSuppressAutoLogon).
     bool CanAutoLogon();
 
-    // The key was just plugged in: a deliberate retry, allow autologon again.
-    void OnKeyInserted()
-    {
-        _fSuppressAutoLogon = false;
-        _ntsLastFailure = 0;
-        _ntsLastFailureSub = 0;
-    }
+    // Sticks were just plugged in (drive letter mask). If one opens this
+    // user's own record, that is a deliberate retry: allow autologon again.
+    void OnKeyInserted(DWORD dwDriveMask);
 
     // The provider that owns this tile, or null once it lets go of it.
     void SetAutoLogonSink(_In_opt_ IAutoLogonSink* pSink) { _pAutoLogonSink = pSink; }
@@ -140,8 +136,10 @@ private:
     bool                                    _fRecordSubmitted;
     BYTE                                    _rgbSubmittedRecordId[usbkey::kRecordIdBytes];
 
-    // Any failed attempt turns autologon off until the key is replugged, so
-    // a locked/disabled/restricted account is not resubmitted in a loop.
+    // Any failed attempt turns autologon off until this user's own stick is
+    // replugged, so a locked/disabled/restricted account is not resubmitted
+    // in a loop, and plugging in some other stick with a key file does not
+    // start another attempt.
     bool                                    _fSuppressAutoLogon;
     // Why the last logon from the key failed, for the status text (reset with
     // _fSuppressAutoLogon when the key is replugged).
@@ -156,9 +154,12 @@ private:
     BYTE                                    _rgbMemBlockedId[usbkey::kRecordIdBytes];
 
     IAutoLogonSink*                         _pAutoLogonSink;
-    // Session input time when LogonUI attached to the tile. Input after this
-    // (a key, click or swipe) is what lifts the lock screen curtain.
+    // Session input time when the tile was made and when LogonUI attached
+    // to it, and the tick count then. Input after this (a key, click or
+    // swipe) is what lifts the lock screen curtain; see SetSelected.
     DWORD                                   _dwInputAtAdvise;
+    DWORD                                   _dwAdviseTick;
+    void _TakeInputBaseline();
 
     // Last key state written to the event log (see _LogKeyState).
     HRESULT                                 _hrLoggedKey;

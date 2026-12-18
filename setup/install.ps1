@@ -50,6 +50,62 @@ function Test-AdminOwned([string]$Path) {
     $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value
     return $owner -in 'S-1-5-18', 'S-1-5-32-544'
 }
+
+# Names of the accounts, other than SYSTEM, Administrators, TrustedInstaller
+# and the account running this script, that could change or replace Path.
+# This script runs as administrator and copies StickIn.dll into System32 and
+# runs StickInKey.exe from its own folder: if another user can change those
+# files while it runs (a folder under C:\, a shared folder, a FAT stick), that
+# user's code would run as SYSTEM on the sign-in screen.
+function Get-UntrustedWriters([string]$Path, [bool]$Ancestor = $false) {
+    $trusted = @('S-1-5-18', 'S-1-5-32-544',
+                 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+                 [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    # Write data, append data / add folder, write extended attributes, delete
+    # child, write attributes, delete, change permissions, take ownership,
+    # GENERIC_WRITE, GENERIC_ALL. For a parent folder only the rights that let
+    # someone rename or replace what is below it count.
+    $mask = 0x50000000 -bor 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
+    if ($Ancestor) { $mask = 0x10000000 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 }
+    $names = @()
+    try {
+        $acl = Get-Acl -LiteralPath $Path
+    } catch {
+        return @((T 'unknown (the permissions could not be read)' 'bilinmiyor (izinler okunamadı)'))
+    }
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if ($null -eq $owner) { $names += (T 'unknown owner' 'bilinmeyen sahip') }
+    elseif ($owner.Value -notin $trusted) { $names += $acl.Owner }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if (([int64]$rule.FileSystemRights -band $mask) -eq 0) { continue }
+        if ($rule.IdentityReference.Value -in $trusted) { continue }
+        try { $names += $rule.IdentityReference.Translate([Security.Principal.NTAccount]).Value }
+        catch { $names += $rule.IdentityReference.Value }
+    }
+    return @($names | Select-Object -Unique)
+}
+
+# Stops unless only this account and administrators can change the setup
+# folder, the given files in it, and the folders above it.
+function Assert-PackageFolderSafe([string[]]$Files) {
+    $found = @()
+    foreach ($p in @($Here) + @($Files | ForEach-Object { Join-Path $Here $_ })) {
+        if (Test-Path -LiteralPath $p) { $found += Get-UntrustedWriters $p }
+    }
+    $parent = Split-Path -Parent $Here
+    $previous = $Here
+    while ($parent -and $parent -ne $previous) {
+        $found += Get-UntrustedWriters $parent $true
+        $previous = $parent
+        $parent = Split-Path -Parent $parent
+    }
+    $found = @($found | Select-Object -Unique)
+    if ($found.Count -gt 0) {
+        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). Takgir klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
+    }
+}
 function Write-Info([string]$Text) { Write-Host "   $Text" }
 
 # Yes/no question; Enter takes the default.
@@ -68,10 +124,27 @@ function Test-SystemRestoreOn {
     return ($null -ne $v -and $v -ge 1)
 }
 
+# Puts SystemRestorePointCreationFrequency back to the value saved in
+# HKLM\SOFTWARE\StickIn\SavedRestoreFrequency ("none": it was not set) and
+# drops the note. The value is lifted only while the restore point is made; if
+# the window was closed then, the finally block below did not run, and the
+# next install (or uninstall) puts it back here.
+function Restore-RestoreFrequency {
+    $saved = (Get-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -ErrorAction SilentlyContinue).SavedRestoreFrequency
+    if ($null -eq $saved) { return }
+    if ($saved -eq 'none') {
+        Remove-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue
+    } else {
+        Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value ([int]$saved) -Type DWord
+    }
+    Remove-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -ErrorAction SilentlyContinue
+}
+
 # Creates the restore point unless one was made before. Returns $false if
 # the user chose to stop.
 function New-RestorePointOnce {
     Write-Step (T 'Restore point' 'Geri yükleme noktası')
+    Restore-RestoreFrequency
 
     $done = Get-ItemProperty -LiteralPath $StateKey -Name RestorePointCreated -ErrorAction SilentlyContinue
     if ($done) {
@@ -101,6 +174,9 @@ function New-RestorePointOnce {
     $description = T 'Before installing StickIn' 'Takgir kurulumundan önce'
     $oldFrequency = (Get-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
     $failure = $null
+    if (-not (Test-Path -LiteralPath $StateKey)) { New-Item -Path $StateKey | Out-Null }
+    $savedValue = if ($null -ne $oldFrequency) { [string][int]$oldFrequency } else { 'none' }
+    Set-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -Value $savedValue
     try {
         Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value 0 -Type DWord
         Write-Info (T 'Creating the restore point. This can take a minute...' 'Geri yükleme noktası oluşturuluyor. Bu bir dakika sürebilir...')
@@ -108,11 +184,7 @@ function New-RestorePointOnce {
     } catch {
         $failure = $_.Exception.Message
     } finally {
-        if ($null -ne $oldFrequency) {
-            Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value $oldFrequency -Type DWord
-        } else {
-            Remove-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue
-        }
+        Restore-RestoreFrequency
     }
 
     # Trust only a restore point that is really there.
@@ -133,6 +205,13 @@ function New-RestorePointOnce {
     return (Ask (T 'Install without a restore point?' 'Geri yükleme noktası olmadan kurulsun mu?') $false)
 }
 
+# Deletes the DLLs earlier updates set aside; skips the ones still loaded.
+function Remove-OldDlls {
+    foreach ($f in @(Get-ChildItem -LiteralPath $System32 -Filter "$DllName.*old" -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Install-Provider {
     Write-Step (T 'Install' 'Kurulum')
 
@@ -140,12 +219,15 @@ function Install-Provider {
     $target = Join-Path $System32 $DllName
     if (-not (Test-Path -LiteralPath $source)) { throw ((T "{0} is missing next to this script." "{0} bu dosyanın yanında yok.") -f $DllName) }
 
-    Remove-Item -LiteralPath "$target.old" -Force -ErrorAction SilentlyContinue
+    # DLLs set aside by earlier updates (StickIn.dll.old, StickIn.dll.<id>.old).
+    # One the sign-in screen still holds stays until a later install or uninstall.
+    Remove-OldDlls
     try {
         Copy-Item -LiteralPath $source -Destination $target -Force
     } catch {
-        # The sign-in screen may still hold the old DLL; a loaded DLL can be renamed.
-        Rename-Item -LiteralPath $target -NewName "$DllName.old"
+        # The sign-in screen may still hold the old DLL; a loaded DLL can be
+        # renamed. A new name each time: an older .old may still be loaded too.
+        Rename-Item -LiteralPath $target -NewName ("$DllName." + [Guid]::NewGuid().ToString('N') + '.old')
         Copy-Item -LiteralPath $source -Destination $target -Force
     }
     Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)
@@ -220,6 +302,8 @@ try {
     if (Test-Path -LiteralPath $dllPath) { $title += ' ' + (Get-Item -LiteralPath $dllPath).VersionInfo.ProductVersion }
     Write-Host $title -ForegroundColor White
     Write-Host ('-' * $title.Length)
+
+    Assert-PackageFolderSafe @($DllName, 'StickInKey.exe')
 
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw (T 'This build is for 64-bit Windows only.' 'Bu sürüm sadece 64 bit Windows içindir.')

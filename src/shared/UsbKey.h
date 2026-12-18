@@ -65,6 +65,8 @@ namespace usbkey
     {
         WCHAR szRoot[MAX_PATH];             // L"E:\\" (tests use a folder path)
         WCHAR szSerial[kMaxSerialChars];    // empty if the device reports none
+        bool  fUsbBus;                      // false: a removable drive on another bus, such as a
+                                            // built-in SD card reader (its serial may be the reader's)
     };
 
     // Lists removable drives and USB-attached fixed drives, at most cMax.
@@ -120,6 +122,10 @@ namespace usbkey
 
     // Same checks as UnlockPassword without keeping the password.
     HRESULT CheckKey(_In_ PCWSTR pszSid);
+
+    // CheckKey limited to the sticks on the given drive letters (bit n =
+    // 'A'+n): S_OK only if one of them opens pszSid's own record.
+    HRESULT CheckKeyOnDrives(_In_ PCWSTR pszSid, DWORD dwDriveMask);
 
     void FreePassword(_In_opt_ PWSTR pszPassword);
 

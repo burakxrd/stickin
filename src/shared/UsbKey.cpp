@@ -201,8 +201,14 @@ namespace
                (szWindows[0] | 0x20) == (pszRoot[0] | 0x20);
     }
 
-    bool IsUsbDrive(PCWSTR pszRoot, PWSTR pszSerial, DWORD cchSerial)
+    // pfUsbBus (optional): whether the device is on the USB bus. Removable
+    // drives on other buses (a built-in SD card reader) are still listed.
+    bool IsUsbDrive(PCWSTR pszRoot, PWSTR pszSerial, DWORD cchSerial, bool* pfUsbBus = nullptr)
     {
+        if (pfUsbBus)
+        {
+            *pfUsbBus = false;
+        }
         if (IsWindowsVolume(pszRoot))
         {
             return false;
@@ -214,11 +220,16 @@ namespace
         }
         STORAGE_BUS_TYPE bus;
         HRESULT hr = QueryStorage(pszRoot, &bus, pszSerial, cchSerial);
+        bool fUsb = SUCCEEDED(hr) && bus == BusTypeUsb;
+        if (pfUsbBus)
+        {
+            *pfUsbBus = fUsb;
+        }
         if (type == DRIVE_REMOVABLE)
         {
             return true; // serial may be empty if the query failed
         }
-        return SUCCEEDED(hr) && bus == BusTypeUsb;
+        return fUsb;
     }
 
     HRESULT HmacSha256(const BYTE* pKey, DWORD cbKey, const BYTE* const* ppParts, const DWORD* pcbParts, DWORD cParts, BYTE out[32])
@@ -533,7 +544,7 @@ DWORD EnumerateUsbDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
         d.szRoot[1] = L':';
         d.szRoot[2] = L'\\';
         d.szRoot[3] = L'\0';
-        if (IsUsbDrive(d.szRoot, d.szSerial, ARRAYSIZE(d.szSerial)))
+        if (IsUsbDrive(d.szRoot, d.szSerial, ARRAYSIZE(d.szSerial), &d.fUsbBus))
         {
             cFound++;
         }
@@ -575,11 +586,13 @@ DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
             continue;
         }
         WCHAR szSerial[kMaxSerialChars];
-        if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial)))
+        bool fUsbBus = false;
+        if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial), &fUsbBus))
         {
             UsbDrive& d = pDrives[cFound++];
             StringCchCopyW(d.szRoot, ARRAYSIZE(d.szRoot), szRoot);
             StringCchCopyW(d.szSerial, ARRAYSIZE(d.szSerial), szSerial);
+            d.fUsbBus = fUsbBus;
         }
     }
     return cFound;
@@ -706,8 +719,19 @@ HRESULT WriteKeyFileTemp(_In_ PCWSTR pszRoot, _In_ const KeyFile& key)
     // (DeleteFile removes a link, not its target). CREATE_NEW then makes a
     // new plain file, so the token is never written through a link.
     DeleteFileW(szPath);
-    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+    // On NTFS the file gets a protected ACL for SYSTEM (the sign-in screen) and
+    // Administrators (this tool) only, so other users signed in on this PC
+    // cannot read the token. FAT and exFAT sticks have no ACLs and ignore it.
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, FALSE };
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)", SDDL_REVISION_1,
+                                                              &sa.lpSecurityDescriptor, nullptr))
+    {
+        SecureZeroMemory(buf, sizeof(buf));
+        return HrLastError();
+    }
+    HANDLE h = CreateFileW(szPath, GENERIC_WRITE, 0, &sa, CREATE_NEW,
                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    LocalFree(sa.lpSecurityDescriptor);
     if (h == INVALID_HANDLE_VALUE)
     {
         hr = HrLastError();
@@ -835,11 +859,14 @@ HRESULT DeleteRecord(_In_ PCWSTR pszSid)
     {
         hr = S_OK;
     }
+    // The block list is cleared only once the record is really gone: a record
+    // that could not be deleted keeps its block, so a stale password it holds
+    // is not tried again.
     if (SUCCEEDED(hr))
     {
         ForgetEnrolled(pszSid);
+        ClearBlock(pszSid);
     }
-    ClearBlock(pszSid);
     return hr;
 }
 
@@ -886,6 +913,29 @@ bool IsEnrolled(_In_ PCWSTR pszSid)
                      SUCCEEDED(ParseRecord(record, cbRecord, &cbCt));
     SecureZeroMemory(record, sizeof(record));
     return fEnrolled;
+}
+
+HRESULT CheckKeyOnDrives(_In_ PCWSTR pszSid, DWORD dwDriveMask)
+{
+    UsbDrive drives[26];
+    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
+    DWORD cKept = 0;
+    for (DWORD i = 0; i < cDrives; i++)
+    {
+        WCHAR c = drives[i].szRoot[0];
+        if (c >= L'A' && c <= L'Z' && (dwDriveMask & (1u << (c - L'A'))))
+        {
+            drives[cKept++] = drives[i];
+        }
+    }
+    if (cKept == 0)
+    {
+        return E_USBKEY_NO_DEVICE;
+    }
+    PWSTR pszPassword = nullptr;
+    HRESULT hr = UnlockPasswordFrom(pszSid, drives, cKept, &pszPassword, nullptr);
+    FreePassword(pszPassword);
+    return hr;
 }
 
 HRESULT UnlockPassword(_In_ PCWSTR pszSid,
