@@ -244,3 +244,35 @@ kalanına yayar.
 3. **Windows Hello PIN ve "parolayı sıfırla" bağlantısı:** filtre bunları gizledikten sonra "bir giriş için
    aç" ile gerçekten geri gelip gelmediği.
 4. **Saat:** CMOS pili ya da saat kayması TOTP'yi bozar. Yedek bellek ve README bunu karşılar.
+
+### Ölçüm (2026-12-18, Windows 11 26300, spike/filter branch'i, VM win11-cp-test)
+
+Filtre her çağrıyı `trace.log`'a yazıyordu; `HKLM\SOFTWARE\StickIn\SpikeHide` ile gizleme denendi.
+
+1. **Filtre ne zaman çağrılıyor (risk 1): yalnız yeni bir LogonUI.exe süreci başlayınca.**
+   - Çağrılıyor (her seferinde `cpus=1` sonra `cpus=5`, yeni pid): Win+L ile kilitleme, oturum kapatma,
+     yeniden açılış, LogonUI'nin öldürülüp winlogon'un yeniden başlatması. Win+L'de `cpus` yine 1
+     (CPUS_LOGON); CPUS_UNLOCK_WORKSTATION görülmedi.
+   - Çağrılmıyor (aynı pid): Esc ile kullanıcı listesine dönme, kullanıcı değiştirme, Ctrl+Alt+Del, kutucuk
+     seçme.
+   - Sağlayıcı `SpikeHide` değişince `CredentialsChanged` çağırdı (kutucuklar yeniden soruldu) ama filtre
+     tekrar **çağrılmadı**; gizleme kararı LogonUI sürecinin ömrü boyunca sabit.
+   - Sonuç: "bir giriş için aç" bayrağı aynı LogonUI oturumunda etki **etmez**. Bayrak yazıldıktan sonra yeni
+     bir LogonUI süreci gerekir (yeniden başlatma ya da LogonUI'yi yeniden başlatan bir SYSTEM işlemi). Task 9
+     buna göre değişmeli, bu karar kullanıcıya sorulacak.
+2. **Güvenli Mod (risk 2): ağlı Güvenli Mod'da ne sağlayıcı ne filtre yüklendi.** `SafeBoot\Network\{CLSID}`
+   anahtarları (sağlayıcı ve filtre için, `Minimal` altında da, değer hem "StickIn" hem "Credential Provider")
+   eklenip LogonUI yeniden başlatıldı ve yeniden açılış da yapıldı: yine yüklenmedi (`trace.log`'a tek satır
+   düşmedi). Kilit ekranında yalnız Windows parola kutusu vardı. Ağsız (Minimal) Güvenli Mod ayrıca ölçülmedi
+   (ağlı mod onun üst kümesi, sshd'siz ölçüm yolu yoktu). Sonuç: Güvenli Mod'da 2FA uygulanamıyor, bu README
+   sınırı. Güvenli Mod'a girmeyi BitLocker ya da firmware parolası engeller, StickIn engellemez.
+3. **PIN ve parola (risk 3):** PIN sağlayıcısı `{D6886603-9D2F-4EB2-B667-1971041FA96B}`; `{cb82ea12-...}`
+   filtreye hiç gelmiyor. Yalnız parola sağlayıcısı açıkken yerel kullanıcıda parola kutusu görünüyor (sıfırlama
+   bağlantısı yok, yerel hesapta zaten yok). Microsoft hesaplı kullanıcı ise PIN sağlayıcısı kapalıyken
+   kutucuğuyla birlikte tamamen kayboldu (kilit ekranında hiç listelenmedi); yalnız PIN açıkken kutucuğu PIN
+   istiyor ve "Oturum açma seçenekleri" yok. Yani parola sağlayıcısını açmak MSA için parola kutusu
+   getirmiyor. MSA parola yolunu açan sağlayıcı bulunamadı (denenen alt kümeler sonuçsuz). Desteklenen MSA
+   akışı için ek ölçüm gerekir.
+4. **Filtreyi atlatma:** `SpikeHide=1` iken StickIn.dll yeniden adlandırılıp LogonUI yeniden başlatılınca
+   Windows'un parola kutusu ve kullanıcı listesi geri geldi. Yani DLL'e yerel yönetici erişimi 2FA'yı atlatır
+   (zaten bilinen sınır).
