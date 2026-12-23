@@ -4,8 +4,16 @@
 # stored USB login records of all users, the registration and the DLL. The
 # note that a restore point was made stays, so a reinstall does not make
 # another one.
+#
+# The setup program's uninstaller (installer/StickIn.iss) runs it with -Quiet:
+# no question. Exit codes: 0 done, 1 failed or cancelled, 2 the sign-in option
+# is removed but some stored passwords are still there.
+
+param([switch]$Quiet)
 
 $ErrorActionPreference = 'Stop'
+# The setup program reads this script's output as UTF-8.
+if ($Quiet) { try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { } }
 # Load PowerShell's own modules only. As administrator, a module folder that
 # the user controls (Documents, or a PSModulePath they set) must not be used.
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
@@ -144,10 +152,12 @@ try {
     Write-Host $title -ForegroundColor White
     Write-Host ('-' * $title.Length)
 
-    $answer = (Read-Host (T 'Remove USB key login from this PC? [y/N]' 'USB anahtarla giriş bu bilgisayardan kaldırılsın mı? [e/H]')).Trim().ToLowerInvariant()
-    if ($answer -notin @('y', 'yes', 'e', 'evet')) {
-        Write-Host (T 'Nothing was changed.' 'Hiçbir şey değiştirilmedi.')
-        exit 1
+    if (-not $Quiet) {
+        $answer = (Read-Host (T 'Remove USB key login from this PC? [y/N]' 'USB anahtarla giriş bu bilgisayardan kaldırılsın mı? [e/H]')).Trim().ToLowerInvariant()
+        if ($answer -notin @('y', 'yes', 'e', 'evet')) {
+            Write-Host (T 'Nothing was changed.' 'Hiçbir şey değiştirilmedi.')
+            exit 1
+        }
     }
 
     Write-Step (T 'Stored passwords' 'Saklanan parolalar')
@@ -205,7 +215,7 @@ try {
         exit 0
     }
     Write-Warn (T 'The sign-in option is removed, but stored passwords are still on this PC. If StickIn is installed again, the USB key works again. Run "StickInKey.exe --remove-all" as administrator to remove them, or change the passwords.' 'Oturum açma seçeneği kaldırıldı ama saklanan parolalar hâlâ bu bilgisayarda. Takgir yeniden kurulursa USB anahtar yine çalışır. Silmek için yönetici olarak "StickInKey.exe --remove-all" çalıştırın veya parolaları değiştirin.')
-    exit 1
+    exit 2
 } catch {
     Write-Host ''
     Write-Host ((T "Uninstall failed: {0}" "Kaldırma başarısız: {0}") -f $_.Exception.Message) -ForegroundColor Red

@@ -11,8 +11,9 @@ round are in `docs/VM_TEST.md`.
   screen with the stick plugged in.
 - `StickInKey.exe` makes, tests and removes keys for local and password-protected Microsoft accounts, in
   English and Turkish (Takgir).
-- `Install.cmd` makes a restore point once per PC, installs and registers the sign-in option;
-  `Uninstall.cmd` removes it with every stored password.
+- Setup program (`StickIn-vX.Y.Z-x64-setup.exe`, English and Turkish): makes a restore point once per PC,
+  installs and registers the sign-in option, and appears in the list of installed apps. Uninstalling removes
+  every stored password. The zip package does the same with `Install.cmd` and `Uninstall.cmd`.
 - Own Windows event log ("StickIn") for sign-ins, blocks, copies and key changes.
 - Optional trace log for troubleshooting (`HKLM\SOFTWARE\StickIn\Trace`).
 

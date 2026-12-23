@@ -45,6 +45,18 @@ Parola, `winlogin.key` içeriği ve LSA kaydı toplanmaz.
 
 Zaman azsa yalnızca bunlar: 1, 2, 3, 4, 5, 8, 9. Biri başarısızsa diğer adımlara geçmeden düzeltilir.
 
+## Kurulum programı (setup.exe)
+
+CI (`tests/SetupTest.ps1`) her derlemede sessiz kurulumu, DLL kullanımdayken güncellemeyi, başarısız ve başarılı
+kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, `StickIn-*-setup.exe` ile):
+
+1. **[VM]** Kurulum sihirbazı Türkçe Windows'ta Türkçe. Geri yükleme noktası kutusu işaretli; kurulumdan sonra
+   `HKLM\SOFTWARE\StickIn\RestorePointCreated` var ve nokta listede. İkinci kurulumda kutu görünmez.
+2. **[VM]** Son sayfadaki "Şimdi USB anahtar oluştur" `StickInKey.exe`'yi açar; anahtar oluşur, Win+L sonrası girer.
+3. **[VM]** Zip paketi (`Install.cmd`) kuruluyken setup.exe üstüne kurulur; eski anahtar çalışmaya devam eder.
+4. **[VM]** Kilitleyip açtıktan sonra Ayarlar'dan kaldır: tile gider, yeniden başlatınca `System32`'de
+   `StickIn.dll*` kalmaz.
+
 ## Bölüm A: VM'de yapılabilenler
 
 ### 1. [VM] Kurtarma (README "LogonUI açılmazsa")

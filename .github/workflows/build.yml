@@ -120,6 +120,25 @@ jobs:
           Copy-Item x64/Release/StickInKey.exe dist/
           Copy-Item setup/*, LICENSE, THIRD-PARTY-NOTICES.txt dist/
 
+      # The setup program, made from the same package. Inno Setup 6 is part of
+      # the runner image.
+      - name: Build setup program
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          if ((Get-Content src/shared/Version.h -Raw) -notmatch 'STRING "([^"]+)"') { throw 'No version in Version.h' }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc /Qp "/DAppVersion=$($Matches[1])" "/DPackageDir=$PWD\dist" "/O$PWD\setup-out" installer\StickIn.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+
+      # Installs, updates and removes StickIn on this runner for real.
+      - name: Test setup program
+        if: matrix.configuration == 'Release'
+        shell: powershell
+        run: |
+          $setup = (Get-Item setup-out\StickIn-*-setup.exe).FullName
+          .\tests\SetupTest.ps1 -Setup $setup -PackageDir "$PWD\dist"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: matrix.configuration == 'Release'
         with:
@@ -129,12 +148,25 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: matrix.configuration == 'Release'
         with:
+          name: stickin-setup-x64
+          path: setup-out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure() && matrix.configuration == 'Release'
+        with:
+          name: setup-test-logs
+          path: setup-logs/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.configuration == 'Release'
+        with:
           name: symbols-x64
           path: |
             x64/Release/StickIn.pdb
             x64/Release/StickInKey.pdb
 
-  # On a tag vX.Y.Z: zip the package, add checksums and a build provenance
+  # On a tag vX.Y.Z: take the setup program, zip the package, add checksums and a build provenance
   # attestation, and open a DRAFT release. Nothing is public until the draft
   # is published by hand.
   release:
@@ -153,10 +185,15 @@ jobs:
           name: stickin-x64
           path: ${{ env.NAME }}
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: stickin-setup-x64
+
       - name: Zip and checksums
         run: |
+          mv StickIn-*-setup.exe "$NAME-setup.exe"
           zip -r "$NAME.zip" "$NAME"
-          sha256sum "$NAME.zip" "$NAME/StickIn.dll" "$NAME/StickInKey.exe" | sed "s|$NAME/||" > SHA256SUMS.txt
+          sha256sum "$NAME-setup.exe" "$NAME.zip" "$NAME/StickIn.dll" "$NAME/StickInKey.exe" | sed "s|$NAME/||" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # Attestations need a public repository (or GitHub Enterprise Cloud).
@@ -164,6 +201,7 @@ jobs:
         if: github.event.repository.visibility == 'public'
         with:
           subject-path: |
+            ${{ env.NAME }}-setup.exe
             ${{ env.NAME }}.zip
             ${{ env.NAME }}/StickIn.dll
             ${{ env.NAME }}/StickInKey.exe
@@ -175,4 +213,4 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           gh release create "$TAG" --repo "$REPO" --draft \
-            --title "StickIn $TAG" --generate-notes "$NAME.zip" SHA256SUMS.txt
+            --title "StickIn $TAG" --generate-notes "$NAME-setup.exe" "$NAME.zip" SHA256SUMS.txt

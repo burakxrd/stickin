@@ -5,8 +5,20 @@
 #      sees the note in the registry and does not try again.
 #   2. Copies the provider DLL to System32 and registers it.
 #   3. Offers to create a USB key with StickInKey.exe.
+#
+# The setup program (installer/StickIn.iss) runs it with -Quiet, one step at a
+# time. -Quiet asks nothing: every question takes its default answer, so a
+# failed restore point stops the step (exit code 1).
+
+param(
+    [switch]$Quiet,
+    [ValidateSet('All', 'RestorePoint', 'Provider')]
+    [string]$Step = 'All'
+)
 
 $ErrorActionPreference = 'Stop'
+# The setup program reads this script's output as UTF-8.
+if ($Quiet) { try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { } }
 # Load PowerShell's own modules only. As administrator, a module folder that
 # the user controls (Documents, or a PSModulePath they set) must not be used.
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
@@ -110,6 +122,7 @@ function Write-Info([string]$Text) { Write-Host "   $Text" }
 
 # Yes/no question; Enter takes the default.
 function Ask([string]$Question, [bool]$Default) {
+    if ($Quiet) { return $Default }
     $hint = if ($Default) { T '[Y/n]' '[E/h]' } else { T '[y/N]' '[e/H]' }
     while ($true) {
         $answer = (Read-Host "   $Question $hint").Trim().ToLowerInvariant()
@@ -303,19 +316,23 @@ try {
     Write-Host $title -ForegroundColor White
     Write-Host ('-' * $title.Length)
 
-    Assert-PackageFolderSafe @($DllName, 'StickInKey.exe')
+    # The restore point step uses no other file of the package.
+    if ($Step -ne 'RestorePoint') { Assert-PackageFolderSafe @($DllName, 'StickInKey.exe') }
 
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw (T 'This build is for 64-bit Windows only.' 'Bu sürüm sadece 64 bit Windows içindir.')
     }
 
-    if (-not (New-RestorePointOnce)) {
+    if ($Step -ne 'Provider' -and -not (New-RestorePointOnce)) {
         Write-Host ''
         Write-Host (T 'Nothing was installed.' 'Hiçbir şey kurulmadı.')
         exit 1
     }
 
+    if ($Step -eq 'RestorePoint') { exit 0 }
+
     Install-Provider
+    if ($Step -eq 'Provider') { exit 0 }
 
     Write-Step (T 'USB key' 'USB anahtar')
     if (Ask (T 'Create a USB key now?' 'Şimdi USB anahtar oluşturulsun mu?') $true) {

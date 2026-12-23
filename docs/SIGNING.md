@@ -9,12 +9,12 @@ neler yapılabileceğini ve hangisinin StickIn'e uyduğunu özetliyor. Kaynaklar
    işaretlenip zip öyle açılırsa dosyalarda "internetten indirildi" işareti (Mark of the Web) kalmaz ve
    SmartScreen penceresi çıkmaz. SHA256SUMS.txt zaten CI'da üretiliyor.
 2. **Yayından sonra SignPath Foundation'a başvurulur** (ücretsiz, açık kaynak için). Kabul edilirse CI'daki
-   `StickIn.dll` ve `StickInKey.exe` imzalanır. Akıllı Uygulama Denetimi açık bilgisayarlarda da çalışmanın tek
+   `StickIn.dll`, `StickInKey.exe` ve kurulum programı imzalanır. Akıllı Uygulama Denetimi açık bilgisayarlarda da çalışmanın tek
    bedava yolu bu.
 3. **Defender yanlışlıkla zararlı derse** dosya Microsoft'un dosya gönderme formuyla incelemeye yollanır.
    Uyarı yoksa bu adım gerekmez.
-4. **winget sonra düşünülür.** Şu anki zip + `Install.cmd` biçimi winget'in kabul ettiği kurulum türlerinden
-   değil; önce gerçek bir kurulum dosyası (ör. Inno Setup) gerekir.
+4. **winget sonra düşünülür.** Kurulum programı (Inno Setup) winget'in kabul ettiği bir tür; yayımlanmış bir
+   sürüm ve winget manifesti gerekir.
 
 ## Seçeneklerin karşılaştırması
 
@@ -25,7 +25,7 @@ neler yapılabileceğini ve hangisinin StickIn'e uyduğunu özetliyor. Kaynaklar
 | Microsoft Store / MSIX | Hesap ücretsiz | Hayır | MSIX paketindeki bir DLL, paket dışındaki bir sürece (LogonUI) yüklenemez; HKLM'ye kalıcı yazamaz; yönetici gerektiren uygulamaları Store kabul etmez. |
 | Store'a Win32 kurulum (exe/msi) | Hesap ücretsiz | Hayır | Bu yolda Microsoft yeniden imzalamaz; dosyaların zaten güvenilir bir sertifikayla imzalı olması gerekir. |
 | Azure Artifact Signing (eski adı Trusted Signing) | ~9,99 $/ay | Hayır | Ücretsiz değil; bireysel geliştiriciler yalnız ABD ve Kanada'dan başvurabiliyor. |
-| winget | 0 | Şimdilik hayır | winget ile kurulanlarda SmartScreen penceresi genelde çıkmaz, imzasız paket de kabul ediliyor. Ama `.cmd` kurulum desteklenmiyor ve Akıllı Uygulama Denetimi yine engeller. |
+| winget | 0 | Şimdilik hayır | winget ile kurulanlarda SmartScreen penceresi genelde çıkmaz, imzasız paket de kabul ediliyor. Kurulum programı uygun türde, ama Akıllı Uygulama Denetimi yine engeller. |
 | Microsoft'a dosya gönderme | 0 | Yalnız yanlış alarmda | Microsoft'a göre SmartScreen itibarı için tüketici tarafında gönderme yolu yok; itibar indirmeyle birikir. |
 | Kendinden imzalı sertifika | 0 | Hayır | Kullanıcıya imzasızdan daha sert uyarı verir. |
 
