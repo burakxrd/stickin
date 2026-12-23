@@ -22,33 +22,42 @@ namespace ui
     constexpr PCWSTR kGreen = L"\x1b[92m";
     constexpr PCWSTR kReset = L"\x1b[0m";
 
-    inline bool g_fColor = false;
-    inline DWORD g_dwOldMode = 0;
+    struct ConsoleState
+    {
+        bool fColor;
+        DWORD dwOldMode;
+    };
+
+    inline ConsoleState& State()
+    {
+        static ConsoleState state = {};
+        return state;
+    }
 
     // Turns colors on if the console can show them.
     inline void Init()
     {
         HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
-        if (GetEnvironmentVariableW(L"NO_COLOR", nullptr, 0) == 0 && GetConsoleMode(hOut, &g_dwOldMode))
+        if (GetEnvironmentVariableW(L"NO_COLOR", nullptr, 0) == 0 && GetConsoleMode(hOut, &State().dwOldMode))
         {
-            g_fColor = SetConsoleMode(hOut, g_dwOldMode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != FALSE;
+            State().fColor = SetConsoleMode(hOut, State().dwOldMode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != FALSE;
         }
     }
 
     // Gives the console back as it was: a command prompt keeps using it.
     inline void Restore()
     {
-        if (g_fColor)
+        if (State().fColor)
         {
             fflush(stdout);
-            SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), g_dwOldMode);
-            g_fColor = false;
+            SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), State().dwOldMode);
+            State().fColor = false;
         }
     }
 
     inline void Color(PCWSTR pszColor)
     {
-        if (g_fColor)
+        if (State().fColor)
         {
             fputws(pszColor, stdout);
         }
@@ -136,7 +145,7 @@ namespace ui
     // followed by text that says so. Nothing without colors.
     inline void MicrosoftMark()
     {
-        if (g_fColor)
+        if (State().fColor)
         {
             // Each half block shows two squares: text color above, background below.
             fputws(L" \x1b[38;2;242;80;34;48;2;0;164;239m\u2580"
