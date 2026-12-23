@@ -22,3 +22,8 @@ for p in 100 150 200; do
     png stickin.svg $s small
     magick -size ${s}x$s xc:white "$tmp/small.png" -composite -alpha off -type TrueColor BMP3:wizard-small-$p.bmp
 done
+
+# Picture of StickIn under "Sign-in options" on the sign-in screen. Windows
+# shows it at about 34 px, so the mark fills most of the square.
+png stickin.svg 128 tile
+magick -size 128x128 xc:'#1B1B1B' "$tmp/tile.png" -gravity center -composite -alpha off -type TrueColor BMP3:../src/provider/tileimage.bmp
