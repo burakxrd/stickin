@@ -43,10 +43,8 @@
     <ResourceCompile Include="resources.rc" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="register.reg" />
     <None Include="..\shared\Version.rc2" />
     <None Include="StickIn.def" />
-    <None Include="Unregister.reg" />
   </ItemGroup>
   <ItemGroup>
     <Image Include="tileimage.bmp" />

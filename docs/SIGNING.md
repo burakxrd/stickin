@@ -17,8 +17,8 @@ neler yapılabileceğini ve hangisinin StickIn'e uyduğunu özetliyor. Kaynaklar
    sürüm ve winget manifesti gerekir.
 
 Başvuru için hazır olanlar: README'de "Code signing policy" bölümü, üç dosyada aynı ürün adı ve sürüm, yalnız
-CI'da derleme, build provenance attestation. CI her derlemeyi Microsoft Defender ile de tarar. Eksik olan:
-yayımlanmış bir sürüm ve repo sahibinin başvurusu.
+CI'da derleme, build provenance attestation. CI her derlemeyi Microsoft Defender ile de tarar. İlk sürüm
+(v0.1.0-beta) 2026-12-23'te yayımlandı. Eksik olan: repo sahibinin başvurusu.
 
 ## Seçeneklerin karşılaştırması
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640">
+  <!-- GitHub social preview. build.sh turns it into social.png. -->
+  <rect width="1280" height="640" fill="#1B1B1B"/>
+  <g transform="translate(150 128) scale(1.5)" fill="#D99A00" fill-rule="evenodd">
+    <path d="M64 104V60L100 24h56l36 36v44h-28V72l-20-20h-32L92 72v32z"/>
+    <path d="M40 104h176v128H40z M72 144v56h112v-56z"/>
+    <path d="M80 152h96v16H80z"/>
+  </g>
+  <g transform="translate(54 -42)" font-family="JetBrains Mono" fill="#F2EDE2">
+    <text x="520" y="318" font-size="124" font-weight="800" letter-spacing="-4">StickIn</text>
+    <text x="526" y="388" font-size="33">Sign in to Windows with</text>
+    <text x="526" y="434" font-size="33">a USB stick.</text>
+    <text x="526" y="504" font-size="24" fill="#A39C8C">Windows 10 and 11, open source</text>
+  </g>
+</svg>

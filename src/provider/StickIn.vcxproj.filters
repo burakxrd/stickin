@@ -72,8 +72,6 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="Unregister.reg" />
-    <None Include="register.reg" />
     <None Include="StickIn.def">
       <Filter>Source Files</Filter>
     </None>
