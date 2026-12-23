@@ -272,6 +272,7 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
 | Kurulum 4 | Ayarlar'dan kaldırma | VM | denenmedi |  | CI'da Windows Server'da geçiyor |
 | Otomatik giriş 1-3 | Kapalı, kapalıyken takma, yeniden açık | VM | geçti | 2026-12-23 | Win11 |
 | 1 | WinRE kurtarması | VM | geçti | 2026-12-18 | Win11 26100, BitLocker kapalı |
+| 1b | Kurtarma komutu (`stickin-off`) | VM | geçti | 2026-12-23 | Win11, WinRE, BitLocker kapalı; yeniden kurunca eski anahtar çalıştı |
 | 2 | Eski sürüm kuruluyken iki kez güncelleme (`.old`) | VM | geçti | 2026-12-18 | Win11 |
 | 3 | Kaldırma, eski `.old` dosyalarıyla | VM | geçti | 2026-12-18 | Win11 |
 | 4 | N1: güvensiz paket klasörü | VM | geçti | 2026-12-18 | Win11 |
