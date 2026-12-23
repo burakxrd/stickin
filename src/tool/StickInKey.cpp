@@ -206,7 +206,7 @@ namespace
         return hr;
     }
 
-    bool AskYesNo(PCWSTR pszQuestion);
+    bool AskYesNo(PCWSTR pszQuestion, bool fDefaultYes = false);
 
     // Volume label and size, to tell sticks apart; empty if they cannot be read.
     void DescribeVolume(PCWSTR pszRoot, _Out_writes_(cch) PWSTR psz, size_t cch)
@@ -366,12 +366,22 @@ namespace
         return true;
     }
 
-    bool AskYesNo(PCWSTR pszQuestion)
+    // ENTER alone gives the default. Yes is the default only where going on
+    // changes nothing yet.
+    bool AskYesNo(PCWSTR pszQuestion, bool fDefaultYes)
     {
-        ui::Print(Tx(L"%s [y/N]: ", L"%s [e/H]: "), pszQuestion);
+        ui::Print(fDefaultYes ? Tx(L"%s [Y/n]: ", L"%s [E/h]: ") : Tx(L"%s [y/N]: ", L"%s [e/H]: "), pszQuestion);
         WCHAR sz[8];
+        if (!ReadLine(sz, ARRAYSIZE(sz)))
+        {
+            return false;
+        }
+        if (sz[0] == L'\0')
+        {
+            return fDefaultYes;
+        }
         // "e" (evet) and "y" both mean yes, whatever the language.
-        return ReadLine(sz, ARRAYSIZE(sz)) && (sz[0] == L'y' || sz[0] == L'Y' || sz[0] == L'e' || sz[0] == L'E');
+        return sz[0] == L'y' || sz[0] == L'Y' || sz[0] == L'e' || sz[0] == L'E';
     }
 
     // Local accounts and local accounts linked to a Microsoft account are
@@ -556,8 +566,9 @@ namespace
                                 L"could get the password out. It works on the web too, not only on this PC.\n\n",
                                 L"UYARI: Hem bu bilgisayarı (yönetici yetkisiyle) hem belleği ele geçiren biri\n"
                                 L"parolayı çıkarabilir. Bu parola yalnızca bu bilgisayarda değil, internette de geçerli.\n\n"));
-            if (!AskYesNo(Tx(L"Continue?", L"Devam edilsin mi?")))
+            if (!AskYesNo(Tx(L"Continue?", L"Devam edilsin mi?"), true))
             {
+                ui::Print(Tx(L"No key was made. Nothing was changed.\n", L"Anahtar oluşturulmadı. Hiçbir şey değişmedi.\n"));
                 return 1;
             }
         }
