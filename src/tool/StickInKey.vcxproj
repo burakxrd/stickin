@@ -90,6 +90,7 @@
     <ClCompile Include="..\shared\EventLog.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Ui.h" />
     <ClInclude Include="..\shared\UsbKey.h" />
     <ClInclude Include="..\shared\DriveKind.h" />
     <ClInclude Include="..\shared\Lang.h" />
