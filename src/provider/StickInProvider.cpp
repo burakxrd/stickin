@@ -41,22 +41,70 @@ namespace
     constexpr DWORD kNoNotificationPollMs = 500; // when the PnP registration fails
     constexpr DWORD kStopWaitMs = 3000;
 
-    // Clocks for InsertGate, in milliseconds. The awake clock stops while
-    // the machine sleeps; the other two keep running.
+    // Clocks for InsertGate, in milliseconds. The awake clock
+    // (QueryUnbiasedInterruptTime) stops while the machine sleeps or
+    // hibernates; the interrupt time (QueryInterruptTime) keeps running. Both
+    // come from the same counter, so their difference is exactly the time
+    // slept since start-up. GetTickCount64 is only a fallback: it is updated
+    // by the timer interrupt and was seen seconds off in a VM under USB load.
+    struct GateClocks
+    {
+        ULONGLONG awakeMs;
+        ULONGLONG runningMs;
+    };
+
+    using QueryInterruptTimeFn = VOID (WINAPI*)(PULONGLONG);
+
+    QueryInterruptTimeFn GetQueryInterruptTime()
+    {
+        // Windows 10 and later, in kernelbase.dll (not in kernel32.lib).
+        HMODULE h = GetModuleHandleW(L"kernelbase.dll");
+        return h ? reinterpret_cast<QueryInterruptTimeFn>(GetProcAddress(h, "QueryInterruptTime")) : nullptr;
+    }
+
     ULONGLONG AwakeMs()
     {
         ULONGLONG ull = 0;
         return QueryUnbiasedInterruptTime(&ull) ? ull / 10000 : GetTickCount64();
     }
 
-    ULONGLONG SystemMs()
+    // Reads both clocks between two reads of the awake clock and tries again
+    // if the thread was held up in between (seen on a busy one-CPU VM), so
+    // the two values belong together.
+    GateClocks ReadGateClocks(QueryInterruptTimeFn pfnQueryInterruptTime)
     {
-        FILETIME ft;
-        GetSystemTimeAsFileTime(&ft);
-        ULARGE_INTEGER uli;
-        uli.LowPart = ft.dwLowDateTime;
-        uli.HighPart = ft.dwHighDateTime;
-        return uli.QuadPart / 10000;
+        GateClocks c = {};
+        for (int i = 0; i < 5; i++)
+        {
+            ULONGLONG ullAwake1 = 0;
+            ULONGLONG ullAwake2 = 0;
+            ULONGLONG ullRunning = 0;
+            if (!QueryUnbiasedInterruptTime(&ullAwake1))
+            {
+                break;
+            }
+            if (pfnQueryInterruptTime)
+            {
+                pfnQueryInterruptTime(&ullRunning);
+            }
+            else
+            {
+                ullRunning = GetTickCount64() * 10000;
+            }
+            QueryUnbiasedInterruptTime(&ullAwake2);
+            c.awakeMs = ullAwake1 / 10000;
+            c.runningMs = ullRunning / 10000;
+            if (ullAwake2 - ullAwake1 < 100000) // 10 ms
+            {
+                break;
+            }
+        }
+        if (c.awakeMs == 0)
+        {
+            c.awakeMs = GetTickCount64();
+            c.runningMs = c.awakeMs;
+        }
+        return c;
     }
 
     // GUID_DEVINTERFACE_VOLUME. Not taken from ntddstor.h: with initguid.h
@@ -165,7 +213,7 @@ HRESULT CStickInProvider::Advise(
         return E_OUTOFMEMORY;
     }
     pShared->cRef = 1; // the provider's reference
-    pShared->lKeyDrivesAdded = 0;
+    pShared->dwInsertedMask = 0;
     pShared->pEvents = pcpe;
     pShared->upAdviseContext = upAdviseContext;
     pShared->fAutoLogonRequested = 0;
@@ -291,7 +339,9 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     // Sticks that appear right after start-up or a sleep do not count as
     // plugged in (no one-shot logon); see InsertGate.h.
     usbkey::InsertGate gate;
-    gate.Start(AwakeMs(), GetTickCount64(), SystemMs());
+    QueryInterruptTimeFn pfnQueryInterruptTime = GetQueryInterruptTime();
+    GateClocks clocks = ReadGateClocks(pfnQueryInterruptTime);
+    gate.Start(clocks.awakeMs, clocks.runningMs);
 
     DWORD dwWasMask = usbkey::KeyDriveMask();
     DWORD dwBurstStart = 0;
@@ -305,9 +355,11 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         }
         DWORD dwTimeout = fBurst ? kBurstIntervalMs : (hNotify ? kIdlePollMs : kNoNotificationPollMs);
         DWORD dwWait = WaitForMultipleObjects(ARRAYSIZE(rgh), rgh, FALSE, dwTimeout);
-        if (gate.Tick(AwakeMs(), GetTickCount64(), SystemMs()))
+        clocks = ReadGateClocks(pfnQueryInterruptTime);
+        if (gate.Tick(clocks.awakeMs, clocks.runningMs))
         {
-            Trace(L"W woke from sleep (or clock changed): new sticks wait for the curtain");
+            Trace(L"W woke from sleep: new sticks wait for the curtain (awake=%llu running=%llu)",
+                  clocks.awakeMs, clocks.runningMs);
         }
         if (dwWait == WAIT_OBJECT_0 + 1)
         {
@@ -338,16 +390,7 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
             dwWasMask = dwMask;
             Trace(L"W key drives 0x%lx %s", dwMask,
                   fPluggedIn ? L"(added)" : fAdded ? L"(added after start-up or wake: waits for the curtain)" : L"(removed)");
-            // The letters tell each tile whether its own stick came back
-            // (see CStickInCredential::OnKeyInserted). Masks fit in 26 bits.
-            if (fPluggedIn)
-            {
-                InterlockedOr(&pShared->lKeyDrivesAdded, static_cast<LONG>(dwAdded));
-            }
-            else
-            {
-                InterlockedExchange(&pShared->lKeyDrivesAdded, 0);
-            }
+            InterlockedExchange(&pShared->dwInsertedMask, fPluggedIn ? static_cast<LONG>(dwAdded) : 0);
             if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
                 pEvents->CredentialsChanged(pShared->upAdviseContext);
@@ -411,8 +454,8 @@ HRESULT CStickInProvider::GetCredentialCount(
     // Autologon here would skip the lock screen curtain, so only do it when
     // the key was just plugged in. A key that was already there is handled
     // by SetSelected once the curtain is lifted.
-    DWORD dwAdded = _pWorker != nullptr ? static_cast<DWORD>(InterlockedExchange(&_pWorker->lKeyDrivesAdded, 0)) : 0;
-    bool fJustInserted = dwAdded != 0;
+    DWORD dwInserted = _pWorker != nullptr ? static_cast<DWORD>(InterlockedExchange(&_pWorker->dwInsertedMask, 0)) : 0;
+    bool fJustInserted = dwInserted != 0;
     bool fRequested = _pWorker != nullptr && InterlockedExchange(&_pWorker->fAutoLogonRequested, 0) != 0;
 
     // Default to the tile whose user the plugged-in key belongs to.
@@ -422,7 +465,7 @@ HRESULT CStickInProvider::GetCredentialCount(
     {
         if (fJustInserted)
         {
-            _rgpCredentials[i]->OnKeyInserted(dwAdded);
+            _rgpCredentials[i]->OnKeyInserted(dwInserted);
         }
         if (_rgpCredentials[i]->CanAutoLogon() && !fCanAutoLogon)
         {

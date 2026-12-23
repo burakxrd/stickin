@@ -31,66 +31,103 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
          saati) anlaşılıyor. **Gerçek donanımda dene:** uyku, hazırda bekleme, hızlı başlatmalı ve soğuk açılış
          (bellek takılı), Win+L'den 20 sn sonra takma (hemen giriş olmalı), trace'te "woke from sleep" satırı.
          Bilinen sınır: açılışta bellek LogonUI'den 20 sn'den de geç bağlanırsa yine takılmış sayılır.
+         **Win11 VM (2026-12-18):** hazırda bekleme (iki kez) ve hızlı başlatmalı kapatıp açma, bellek takılıyken
+         kendi kendine giriş yapmadı, perde kalkınca giriş oldu; 20 sn'den sonra takılan bellek hemen girdi. VM'de
+         S3 uyku yok (grafik sürücüsü), uyku gerçek donanımda denenecek. Ölçümde sistem saati, saat eşitlemesi
+         yüzünden dakikada bir 1-2 sn kayıyor ve kapıyı uykusuz kapatıyordu; kapı artık yalnız tick ile uyanık
+         saatin farkına bakıyor (60d790b; hazırda bekleme yine yakalandı, 5 dk'da yanlış alarm yok). Bellek
+         takılırken G/Ç yükünde watcher tick ile uyanık saat arasında da 2 sn'lik gidip gelen sapmalar gördü;
+         artık uyanık saatle aynı sayaçtan `QueryInterruptTime` birlikte okunuyor, arada thread bekletildiyse
+         tekrar okunuyor (VM: bellek takıp çıkarırken hiç yanlış alarm yok).
        - Perde kalkma kontrolü (`GetLastInputInfo` eşitlik karşılaştırması) Win+L tuş bırakmalarını veya
          Advise öncesi `SetSelected`'ı "kullanıcı girişi" sayabilir. Taban çizgisini Initialize'da da al,
-         Advise'dan sonraki ilk birkaç yüz ms'yi yok say.
+         Advise'dan sonraki ilk birkaç yüz ms'yi yok say. **Yapıldı (`security-audit-2`):** taban Initialize'da
+         da alınıyor, Advise'dan sonraki 500 ms sayılmıyor. VM: Win+L 1,5 sn basılı tutulunca kilitli kaldı,
+         perde kalkınca giriş oldu.
        - G/Ç'de takılan aygıtta her kilitlemede 3 sn UI donması ve sızan bir thread (`CancelSynchronousIo`
          veya tek, uzun ömürlü watcher).
        - Herhangi bir `winlogin.key` dosyalı bellek, başarısız girişten sonraki bastırmayı tüm kutucuklarda
          kaldırıyor; olay 102 sınırsız. Bastırmayı sadece kendi SID/seri no'lu belleği gelen kutucukta kaldır.
-         **Yapıldı (`gece/beta-hazirlik`, `RetryGate.h`):** yalnız kendi belleği kaldırıyor, 102 takılış başına
-         bir kez. VM'de dene: `docs/VM_TEST.md` adım 8.
+         **Yapıldı (`security-audit-2`):** watcher takılan sürücülerin maskesini iletiyor, bastırma yalnız
+         o kullanıcının kaydını gerçekten açan bellekle kalkıyor (`CheckKeyOnDrives`). VM: giriş saati kısıtlı
+         hesapta A ile başarısız giriş, B'deki aynı SID'li eski anahtar yeni deneme başlatmadı, A'yı yeniden
+         takmak başlattı. Olay 102 takılış başına bir kez yazılıyor (`RetryGate.h`; VM'de dene: `docs/VM_TEST.md` adım 8).
        - Tool dahili SD kart okuyucu gibi kalıcı `DRIVE_REMOVABLE` sürücüleri listeliyor: sabit/USB dışı
-         sürücüde uyarı ve onay.
-         **Yapıldı (`gece/beta-hazirlik`, `DriveKind.h`):** listede "USB değil", seçince uyarı ve onay. Provider
-         bu sürücülerdeki anahtarı yine kullanıyor (karar bekliyor). Gerçek okuyucuda dene: `docs/VM_TEST.md` adım 24.
+         sürücüde uyarı ve onay. **Yapıldı (`security-audit-2`):** USB veri yolunda olmayan sürücü listede
+         işaretli, seçilince uyarı ve onay (okuyucu her kart için aynı seri no'yu bildirebilir). Kart
+         okuyucusuz VM'de denenmedi; gerçek donanımda dene (madde 5).
        - `Trace.cpp` `C:\ProgramData` sabit; kurulum bilinen klasörü kullanıyor (ProgramData başka sürücüdeyse
          izleme açılmaz). **Yapıldı (`security-audit-2`, N6):** `FOLDERID_ProgramData`; klasör handle'ı
          silme paylaşımı olmadan açık tutuluyor, dosyanın gerçek yolu klasörünkiyle karşılaştırılıyor.
-       - **Audit 2026-12-15, düzeltildi (`security-audit-2`), VM'de dene:**
+       - **Audit 2026-12-15, düzeltildi (`security-audit-2`), Win11 VM'de doğrulandı (2026-12-18, CI build):**
          - N1: kurulum ve kaldırma, paket klasörünü (ve üstündeki klasörleri) başka hesaplar değiştirebiliyorsa
-           durur. Dene: `C:\Paket` (Authenticated Users değiştirebilir) reddedilmeli, İndirilenler geçmeli, FAT
-           bellekten kurulum reddedilmeli. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 7).
+           durur. `C:\Paket` (Authenticated Users) ve FAT bellek (Everyone) reddedildi, kaldırma da FAT'tan
+           reddedildi; İndirilenler'den kurulum geçti. Önceden değiştirilmiş paketi yalnız kod imzalama yakalar (madde 7).
          - N2: kayıt silinemezse blok kaldırılmıyor; kaldırma `--remove-all` başarısızsa Blocked/Enrolled
            listelerini bırakıyor ve "anahtar işe yaramaz" yerine parolaların hâlâ durduğunu söylüyor.
+           VM: `StickInKey.exe`'siz klasörden kaldırma uyarı + çıkış 1 verdi, Enrolled kaldı; ardından
+           `--remove-all` ve normal kaldırma listeleri temizledi. `DeleteRecord` hatası VM'de üretilemedi (birim testi var).
          - N5: `winlogin.key` NTFS'te yalnız SYSTEM ve Administrators okuyabilecek ACL ile yazılıyor (FAT'ta etkisiz).
-           Dene: NTFS bellekte başka bir standart kullanıcı dosyayı okuyamamalı, giriş yine çalışmalı.
+           VM: `icacls` yalnız SY/BA gösterdi; `deneme` olarak açma "erişim reddedildi"; perde kalkınca bellekle giriş çalıştı.
+         - N6: trace yeni DLL ile `C:\ProgramData\StickIn\trace.log`'a yazıldı (ProgramData başka sürücüde denenmedi).
        - **Audit 2026-12-15, açık (davranışı VM'de görmeden düzeltilmez):**
          - N3: UI thread'inde zaman aşımsız USB G/Ç (yukarıdaki ilk ertelenen madde ile aynı kök).
          - N4: `InsertGate` Modern Standby'ı fark etmeyebilir (S0'da `QueryUnbiasedInterruptTime` ilerliyorsa).
            Önce Modern Standby'lı makinede trace ile ölç; sonra hangi güç bildirimiyle kapının kapanacağına karar ver.
-       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyor; geri yükleme noktası sıklık ayarı
-         pencere kapanırsa 0 kalabiliyor.
-         **(a) yapıldı (`gece/beta-hazirlik`):** `StickIn.dll.<zaman>.old`, kurulum ve kaldırma `StickIn.dll*.old`
-         temizliyor; VM'de dene: `docs/VM_TEST.md` adım 2-3. **(b) açık:** kayıt defteri davranışı, VM'siz uygulanmadı.
-         **Kök neden (kodu okuyarak, 2026-12-15; Windows'ta doğrulanmadı):**
-         (a) `install.ps1` `Install-Provider`: `Remove-Item "$target.old" -ErrorAction SilentlyContinue`, LogonUI
-         eski `.old`'u hâlâ tutuyorsa sessizce başarısız olur. Ardından yeni DLL'in kopyası, yüklü `StickIn.dll`
-         yüzünden başarısız olur ve `Rename-Item $target -NewName StickIn.dll.old` hedef ad zaten var diye hata
-         atar; kurulum orada durur. Yani iki güncelleme arasında yeniden başlatılmazsa olur. Öneri: `.old` silinemezse
-         benzersiz bir ad (`StickIn.dll.<zaman>.old`) kullan ve kaldırma ile kurulum `StickIn.dll*.old` desenini
-         temizlesin (`uninstall.ps1` şu an yalnızca `$target.old`'u siliyor). [VM]'de: eski sürüm yüklüyken iki kez
-         üst üste güncelle.
-         (b) `New-RestorePointOnce`: sıklık 0'a çekilip `Checkpoint-Computer` (bir dakikaya kadar sürebilir) çalışırken
-         konsol penceresi kapatılırsa süreç sonlanır ve `finally` bloğu çalışmaz; ayar 0 kalır, Windows'un 24 saatte
-         bir geri yükleme noktası sınırı kalıcı olarak kalkar. Öneri: eski değeri değiştirmeden önce
-         `HKLM\SOFTWARE\StickIn`'e yaz, bir sonraki kurulum ya da kaldırma başında varsa geri koy ve sil. Kayıt
-         defteri davranışı değiştiği için VM'de denenmeden uygulanmadı.
-4. [ ] **Henüz denenmemiş Windows yolları (VM):** adım adım `docs/VM_TEST.md` (Bölüm A). uyku/hazırda bekletmeden uyanma, eski sürüm kuruluyken
-       güncelleme (`.old` DLL temizliği), README'deki "LogonUI açılmazsa" kurtarma adımları (çöken DLL ile WinRE).
+       - Güncellemede `StickIn.dll.old` hâlâ yüklüyse kurulum duruyordu; geri yükleme noktası sıklık ayarı
+         pencere kapanırsa 0 kalabiliyordu. **Düzeltildi (`security-audit-2`, c28347f), Win11 VM'de doğrulandı
+         (2026-12-18):** kilitli DLL `StickIn.dll.<id>.old` olarak kenara alınıyor, kurulum ve kaldırma bunları
+         siliyor (eski kod aynı durumda "Halen varolan bir dosya oluşturulamaz" ile durdu, yenisi geçti). Sıklığın
+         eski değeri `HKLM\SOFTWARE\StickIn\SavedRestoreFrequency`'de; kurulum geri yükleme noktası sırasında
+         öldürülünce sonraki kurulum değeri geri koydu.
+4. [ ] **Henüz denenmemiş Windows yolları (VM):** adım adım `docs/VM_TEST.md` (Bölüm A). Uyku (S3, gerçek donanımda; hazırda bekleme VM'de yapıldı,
+       madde 3). ~~README'deki "LogonUI açılmazsa" kurtarma adımları~~ **Win11 VM'de denendi (2026-12-18):**
+       WinRE Komut İstemi'nde README komutları birebir çalıştı, sonraki açılışta LogonUI StickIn'i yüklemedi
+       (BitLocker kapalı, hesap sorulmadı). Açılışı iki kez kesmek tanılamayı başlattı ama 26100 menüyü
+       göstermeden normal açıldı; README'ye kurtarma USB'si yolu eklendi. Çöken bir DLL ile denenmedi.
 5. [ ] **Gerçek bellek testi** (`docs/VM_TEST.md` Bölüm B) (kullanıcının 2-3 farklı belleği): seri no okuma, aynı seri no'lu bellekler,
        USB hub, kart okuyucu, USB-C adaptör.
 6. [x] **Tool metinleri** teknik olmayan kullanıcı gözüyle sadeleştirilsin (kullanıcıyı "deliye döndürmesin").
        **Yapıldı (`gece/beta-hazirlik`):** EN+TR araç metinleri ve olay 101-103, 201; SID kullanıcıya gösterilmiyor.
-7. [ ] **Yayın hazırlığı:** `SECURITY.md` + GitHub private vulnerability reporting, README'ye kısa tehdit modeli /
-       bilinen sınırlar, tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
+7. [ ] **Yayın hazırlığı:** ~~`SECURITY.md`~~ (yazıldı) + GitHub private vulnerability reporting (repo public
+       olunca ayarlardan açılmalı; SECURITY.md oraya yönlendiriyor), ~~README'ye kısa tehdit modeli /
+       bilinen sınırlar~~ (README "Tehdit modeli"), tool'a kapatılabilir "yeni sürüm var" kontrolü, kod imzalama kararı (ücretli sertifika
        veya SignPath OSS).
        **Kısmen (`gece/beta-hazirlik`):** `SECURITY.md` var; İngilizce `README.md` tehdit modeli ve bilinen sınırlarla
        yazıldı, Türkçe README `README.tr.md` oldu. Açık: repo herkese açılınca private vulnerability reporting'i açmak,
        "yeni sürüm var" kontrolü, kod imzalama kararı.
+   - [x] **Kurulum programı** (`installer/StickIn.iss`, Inno Setup): paketi `Program Files`'a koyar, `install.ps1` /
+         `uninstall.ps1`'i `-Quiet` ile çalıştırır. CI derler ve kurup kaldırarak dener (`tests/SetupTest.ps1`).
+         VM'de elle: `docs/VM_TEST.md` "Kurulum programı".
 8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
        Kontrol listesi: `docs/RELEASE.md` (kararlar, test sonuçları, birleştirme sırası, etiket). Sürüm notu
        `CHANGELOG.md`; test sonuçları `docs/VM_TEST.md` sonundaki tabloya yazılır.
+
+## Sonraki özellik: parola + USB bellek (2FA)
+
+Karar (2026-12-18): sadece USB ile giriş testleri burada bitti. Yeni seçenek: kilit ekranı hem parolayı hem
+belleği istesin. Sadece-USB modu da seçenek olarak kalabilir.
+
+**Akış (kullanıcının tarifi):** seçenek açıkken bellek takılır, tile parola sorar. Bellek veya parola hatalıysa
+tek ve aynı mesaj çıkar: "USB bellek veya parola hatalı" (hangisinin hatalı olduğu söylenmez).
+- Bellek geçersizse parola Windows'a hiç gönderilmez (hesabın yanlış parola sayacı boşuna artmasın), ama
+  kullanıcıya yine aynı mesaj gösterilir.
+- Parola hatasını Windows söyler (ReportResult); yanlış parola sayacı ve hesap kilitleme politikası normal
+  işler. Sadece-USB modundaki "tek retten sonra blok" burada gerekmez, parola her seferinde elle yazılıyor.
+
+Tasarımda düşünülecekler:
+
+- **Parola makinede saklanmaz:** kullanıcı parolayı yazar, provider belleği doğrular ve ikisi tamamsa
+  parolayı Windows'a gönderir. LSA kaydı yerine bellekteki token + seri no ile doğrulanacak bir kayıt
+  (ör. HMAC) yeter; parola değişince anahtar bozulmaz.
+- **Gerçek 2FA için diğer yollar kapanmalı:** Windows'un parola ve PIN tile'ları açık kaldıkça bellek
+  atlanabilir. `ICredentialProviderFilter` ile onları gizlemek gerekir; bu dışarıda kalma riskini büyütür
+  (bellek kaybı, bozuk DLL). Kurtarma yolu şart: ör. yönetici için kurtarma kodu, Güvenli Mod'da filtre
+  kapalı, README kurtarma adımları.
+- **Kapsam sınırı:** filtre sadece bu bilgisayarın kilit ekranını korur. RDP, ağ paylaşımı, `runas` ve
+  Microsoft hesabının web girişi yine yalnız parola ister; README'de açıkça yazılmalı.
+- **Kurulum/tool:** mod seçimi (sadece USB / parola + USB), kullanıcı başına mı makine başına mı.
+- Mevcut koddan kalanlar: bellek algılama, InsertGate, blok mantığı, olay günlüğü, kurulum güvenlik kontrolleri.
 
 ## Yapıldı (usb-key-v2)
 

@@ -50,22 +50,25 @@ plus a small tool, `StickInKey.exe`, that makes the key. In the Turkish interfac
 
 ## Install
 
-1. Download `StickIn-vX.Y.Z-x64.zip` from [Releases](https://github.com/burakxrd/stickin/releases) and check it
-   against `SHA256SUMS.txt` (`Get-FileHash StickIn-*.zip` in PowerShell). Releases are not code-signed yet, so
-   before you extract it, right-click the zip → **Properties** → tick **Unblock** → **OK**. Then Windows does not
-   show its "Windows protected your PC" warning for the files inside. If you skip this and the warning appears,
-   choose **More info → Run anyway**. Extract it in your Downloads folder.
-   The installer stops if other accounts on the PC could change the files in that folder.
-2. Plug in your USB stick and double-click `Install.cmd`. Windows asks for administrator permission.
-3. The installer makes a restore point (once per PC), copies `StickIn.dll` to `System32` and registers it.
-4. It then offers to open `StickInKey.exe`: choose the stick, the user and type that user's password.
-   The tool checks the password with Windows and tests the new key at the end.
+1. Download `StickIn-vX.Y.Z-x64-setup.exe` from [Releases](https://github.com/burakxrd/stickin/releases) and
+   check it against `SHA256SUMS.txt` (`Get-FileHash StickIn-*.exe` in PowerShell). Releases are not code-signed
+   yet, so Windows may show "Windows protected your PC". Choose **More info → Run anyway**, or before you open
+   the file, right-click it → **Properties** → tick **Unblock** → **OK**.
+2. Run it. Windows asks for administrator permission. The setup makes a restore point (once per PC), copies
+   `StickIn.dll` to `System32` and registers it.
+3. On the last page, plug in your USB stick and leave **Make a USB key now** ticked. `StickInKey.exe` opens:
+   choose the stick, the user and type that user's password. The tool checks the password with Windows and
+   tests the new key at the end. Later you find it in the Start menu as **StickIn key tool**.
 
-To update, run `Install.cmd` from the newer package. Your keys keep working.
+To update, run the newer setup. Your keys keep working.
+
+Without the setup program: `StickIn-vX.Y.Z-x64.zip` holds the same files. Unblock the zip as above, extract it
+in your Downloads folder and double-click `Install.cmd`. It stops if other accounts on the PC could change the
+files in that folder.
 
 ## Uninstall
 
-Run `Uninstall.cmd`. It removes the stored passwords of all users, the sign-in option, the block list,
+Windows **Settings → Apps → Installed apps → StickIn → Uninstall** (with the zip package: `Uninstall.cmd`). It removes the stored passwords of all users, the sign-in option, the block list,
 the StickIn event log and the DLL. The `winlogin.key` file on the stick then does nothing and can be deleted.
 
 To turn off the USB key for one user only: `StickInKey.exe` → `[2]`.
@@ -75,10 +78,15 @@ To turn off the USB key for one user only: `StickInKey.exe` → `[2]`.
 StickIn does not hide the password option, so normally you can always sign in with your password. If the
 sign-in screen itself crashes:
 
-1. On the sign-in screen, hold Shift and choose **Restart** → Troubleshoot → Advanced options → Command Prompt.
-2. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
-3. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
-4. `reg unload HKLM\OFF`, then restart.
+1. Open the recovery environment. If the sign-in screen appears, hold Shift and choose **Restart**. If it never
+   does, cut the start-up twice in a row (hold the power button when the Windows logo shows); the third start runs
+   diagnostics and offers **Advanced options**. Newer Windows 11 versions may start normally without showing the
+   menu; then start from a Windows installation or recovery USB made on another PC and choose **Repair your computer**.
+2. Troubleshoot → Advanced options. Easiest is **System Restore**: pick the point "Before installing StickIn".
+   If there is none or it does not help, open **Command Prompt**.
+3. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
+4. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`
+5. `reg unload HKLM\OFF`, then `wpeutil reboot`.
 
 In the recovery environment the Windows drive may have a letter other than `C:`. Check with `dir D:\Windows`.
 
@@ -92,7 +100,7 @@ In the recovery environment the Windows drive may have a letter other than `C:`.
 - The stick must report a hardware serial number. The serial is not secret, some cheap sticks share the
   same serial, and in a card reader it is the reader's serial, not the card's.
 - The tool warns before it puts a key on a removable drive that is not on USB (such as a built-in card reader).
-- Not tested yet on real hardware: sleep, hibernate, fast startup and Modern Standby, several different
+- Tested only in virtual machines: hibernate and fast startup. Not tested yet: sleep and Modern Standby, several different
   sticks, USB hubs, card readers and USB-C adapters.
 - On PCs with Modern Standby, waking up may not be noticed as a wake, so a stick that reappears then may
   count as freshly plugged in and sign in at once.
@@ -100,7 +108,6 @@ In the recovery environment the Windows drive may have a letter other than `C:`.
   as freshly plugged in.
 - Reading the stick happens on the sign-in screen's main thread. A USB device that hangs can freeze the
   sign-in screen for a few seconds at each lock.
-- The check for "the user lifted the lock screen" may count the key release of Win+L as user input.
 - Releases are not code-signed yet. With Smart App Control turned on (Windows Security → App & browser
   control), Windows blocks unsigned files and offers no per-app exception, so StickIn does not work there.
   Signing in with your password is not affected. See [docs/SIGNING.md](docs/SIGNING.md).

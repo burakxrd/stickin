@@ -16,6 +16,7 @@ $DllName     = 'StickIn.dll'
 $OldDllName  = 'SampleV2CredentialProvider.dll'   # name used by builds before the rename
 $Clsids      = @('{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}', '{5fd3d285-0dd9-4362-8855-e0abaacd4af6}')
 $StateKey    = 'HKLM:\SOFTWARE\StickIn'
+$SrKey       = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
 $CpRoot      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
 $ClsidRoot   = 'HKLM:\SOFTWARE\Classes\CLSID'
 $LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
@@ -100,6 +101,20 @@ function Assert-PackageFolderSafe([string[]]$Files) {
 }
 
 
+# If the window was closed while the installer made its restore point, the
+# restore point frequency it lifted is still 0: put the saved value back (see
+# install.ps1).
+function Restore-RestoreFrequency {
+    $saved = (Get-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -ErrorAction SilentlyContinue).SavedRestoreFrequency
+    if ($null -eq $saved) { return }
+    if ($saved -eq 'none') {
+        Remove-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue
+    } else {
+        Set-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -Value ([int]$saved) -Type DWord
+    }
+    Remove-ItemProperty -LiteralPath $StateKey -Name SavedRestoreFrequency -ErrorAction SilentlyContinue
+}
+
 # Removes C:\ProgramData\StickIn without following links and without a
 # recursive delete: if a standard user put folders or links in it, a
 # recursive delete as administrator could be steered to other files halfway
@@ -162,6 +177,7 @@ try {
         }
     }
     Remove-ItemProperty -LiteralPath $StateKey -Name Trace -ErrorAction SilentlyContinue
+    Restore-RestoreFrequency
     if (Test-Path -LiteralPath $LogKey) {
         # The log goes with the DLL that holds its messages.
         & (Join-Path $System32 'cmd.exe') /d /c "`"$(Join-Path $System32 'wevtutil.exe')`" cl StickIn >nul 2>&1"
@@ -172,11 +188,9 @@ try {
     Write-Step (T 'Files' 'Dosyalar')
     $target = Join-Path $System32 $DllName
     $oldDll = Join-Path $System32 $OldDllName
-    # Includes every old DLL that updates left (StickIn.dll.old, StickIn.dll.<time>.old).
-    $oldCopies = @(Get-ChildItem -LiteralPath $System32 -Filter "$DllName*.old" -File -ErrorAction SilentlyContinue |
-                   Where-Object { $_.Name -like "$DllName*.old" } |
-                   ForEach-Object { $_.FullName })
-    foreach ($file in @($target, $oldDll) + $oldCopies) {
+    # StickIn.dll.old and StickIn.dll.<id>.old: DLLs set aside by updates.
+    $setAside = @(Get-ChildItem -LiteralPath $System32 -Filter "$DllName.*old" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($file in @($target, $oldDll) + $setAside) {
         if (Test-Path -LiteralPath $file) {
             try {
                 Remove-Item -LiteralPath $file -Force

@@ -127,6 +127,10 @@ namespace usbkey
     // if one of the given sticks holds this user's own key.
     HRESULT CheckKeyFrom(_In_ PCWSTR pszSid, _In_reads_(cDrives) const UsbDrive* pDrives, DWORD cDrives);
 
+    // CheckKey limited to the sticks on the given drive letters (bit n =
+    // 'A'+n): S_OK only if one of them opens pszSid's own record.
+    HRESULT CheckKeyOnDrives(_In_ PCWSTR pszSid, DWORD dwDriveMask);
+
     void FreePassword(_In_opt_ PWSTR pszPassword);
 
     // Marks a record as failed so it is never submitted again.

@@ -1052,6 +1052,22 @@ HRESULT CheckKeyFrom(_In_ PCWSTR pszSid, _In_reads_(cDrives) const UsbDrive* pDr
     return hr;
 }
 
+HRESULT CheckKeyOnDrives(_In_ PCWSTR pszSid, DWORD dwDriveMask)
+{
+    UsbDrive drives[26];
+    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
+    DWORD cKept = 0;
+    for (DWORD i = 0; i < cDrives; i++)
+    {
+        WCHAR c = drives[i].szRoot[0];
+        if (c >= L'A' && c <= L'Z' && (dwDriveMask & (1u << (c - L'A'))))
+        {
+            drives[cKept++] = drives[i];
+        }
+    }
+    return cKept ? CheckKeyFrom(pszSid, drives, cKept) : E_USBKEY_NO_DEVICE;
+}
+
 void FreePassword(_In_opt_ PWSTR pszPassword)
 {
     if (pszPassword)

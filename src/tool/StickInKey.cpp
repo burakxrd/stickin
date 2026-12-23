@@ -249,10 +249,16 @@ namespace
                 }
                 if (pDrive->fNotUsb)
                 {
-                    wprintf(Tx(L"\nWARNING: %s is not on USB. It may be a card reader built into this PC.\n"
-                               L"StickIn is made for USB sticks and has not been tested with other drives.\n",
-                               L"\nUYARI: %s USB'de değil. Bu bilgisayara takılı bir kart okuyucu olabilir.\n"
-                               L"StickIn USB bellekler için yapıldı, başka sürücülerle denenmedi.\n"), pDrive->szRoot);
+                    // A built-in card reader may report its own serial for
+                    // every card, so the key file would work from any card
+                    // copied in that reader: the stick no longer proves much.
+                    wprintf(Tx(L"\nWARNING: %s is not a USB device (for example a built-in SD card reader).\n"
+                               L"Such a reader may report the same serial number for every card, so a copy of the\n"
+                               L"key file on another card could also unlock this PC. Use a USB stick if you can.\n",
+                               L"\nUYARI: %s bir USB aygıtı değil (ör. dahili SD kart okuyucu).\n"
+                               L"Böyle bir okuyucu her kart için aynı seri numarasını bildirebilir; anahtar dosyasının\n"
+                               L"başka bir karttaki kopyası da bu bilgisayarı açabilir. Mümkünse USB bellek kullanın.\n"),
+                            pDrive->szRoot);
                     if (!AskYesNo(Tx(L"Put the key on it anyway?", L"Anahtar yine de buna yazılsın mı?")))
                     {
                         return false;

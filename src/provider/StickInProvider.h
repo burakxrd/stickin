@@ -82,7 +82,8 @@ private:
     struct WorkerShared
     {
         volatile LONG               cRef;
-        volatile LONG               lKeyDrivesAdded; // drive letters (bit n = 'A'+n) just plugged in, consumed by GetCredentialCount
+        volatile LONG               dwInsertedMask; // drive letters of sticks just plugged in (bit n = 'A'+n),
+                                                    // consumed by GetCredentialCount
         volatile LONG               fAutoLogonRequested; // set by a tile after the curtain is lifted
         HANDLE                      hStop;
         HANDLE                      hWake;          // asks the thread to send CredentialsChanged now

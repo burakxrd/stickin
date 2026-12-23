@@ -104,9 +104,9 @@ public:
     // session failed (see _retry).
     bool CanAutoLogon();
 
-    // Key sticks were just plugged in (bit n = drive 'A'+n). If one of them
-    // is this user's own, that is a deliberate retry: allow autologon again.
-    void OnKeyInserted(DWORD dwAddedDrives);
+    // Sticks were just plugged in (drive letter mask). If one opens this
+    // user's own record, that is a deliberate retry: allow autologon again.
+    void OnKeyInserted(DWORD dwDriveMask);
 
     // The provider that owns this tile, or null once it lets go of it.
     void SetAutoLogonSink(_In_opt_ IAutoLogonSink* pSink) { _pAutoLogonSink = pSink; }
@@ -154,9 +154,12 @@ private:
     BYTE                                    _rgbMemBlockedId[usbkey::kRecordIdBytes];
 
     IAutoLogonSink*                         _pAutoLogonSink;
-    // Session input time when LogonUI attached to the tile. Input after this
-    // (a key, click or swipe) is what lifts the lock screen curtain.
+    // Session input time when the tile was made and when LogonUI attached
+    // to it, and the tick count then. Input after this (a key, click or
+    // swipe) is what lifts the lock screen curtain; see SetSelected.
     DWORD                                   _dwInputAtAdvise;
+    DWORD                                   _dwAdviseTick;
+    void _TakeInputBaseline();
 
     // Last key state written to the event log (see _LogKeyState).
     HRESULT                                 _hrLoggedKey;

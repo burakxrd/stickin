@@ -23,6 +23,9 @@ namespace
     // How recent user input must be for a SetSelected call to count as the
     // user lifting the lock screen curtain.
     constexpr DWORD kCurtainInputWindowMs = 2000;
+    // Input this soon after LogonUI attached is still the Win+L that locked
+    // the screen (the keys being let go), not the curtain being lifted.
+    constexpr DWORD kLockKeysSettleMs = 500;
 
     DWORD LastInputTick()
     {
@@ -139,6 +142,7 @@ CStickInCredential::CStickInCredential():
     _fMicrosoftAccount(false),
     _pAutoLogonSink(nullptr),
     _dwInputAtAdvise(0),
+    _dwAdviseTick(0),
     _hrLoggedKey(S_OK)
 {
     DllAddRef();
@@ -174,6 +178,8 @@ HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
 {
     HRESULT hr = S_OK;
     _cpus = cpus;
+    // LogonUI may select the tile before it calls Advise.
+    _TakeInputBaseline();
 
     GUID guidProvider;
     if (SUCCEEDED(pcpUser->GetProviderID(&guidProvider)))
@@ -234,13 +240,19 @@ HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
 HRESULT CStickInCredential::Advise(_In_ ICredentialProviderCredentialEvents *pcpce)
 {
     Trace(L"C Advise");
-    _dwInputAtAdvise = LastInputTick();
+    _TakeInputBaseline();
     if (_pCredProvCredentialEvents != nullptr)
     {
         _pCredProvCredentialEvents->Release();
         _pCredProvCredentialEvents = nullptr;
     }
     return pcpce->QueryInterface(IID_PPV_ARGS(&_pCredProvCredentialEvents));
+}
+
+void CStickInCredential::_TakeInputBaseline()
+{
+    _dwInputAtAdvise = LastInputTick();
+    _dwAdviseTick = GetTickCount();
 }
 
 HRESULT CStickInCredential::UnAdvise()
@@ -363,43 +375,27 @@ HRESULT CStickInCredential::RefreshStatus()
     return hrKey;
 }
 
-bool CStickInCredential::CanAutoLogon()
-{
-    return SUCCEEDED(RefreshStatus()) && !_retry.IsSuppressed();
-}
-
-void CStickInCredential::OnKeyInserted(DWORD dwAddedDrives)
+void CStickInCredential::OnKeyInserted(DWORD dwDriveMask)
 {
     // Not suppressed: nothing to lift, no need to read the sticks.
-    if (!_retry.IsSuppressed() || _pszUserSid == nullptr || dwAddedDrives == 0)
+    if (!_retry.IsSuppressed() || _pszUserSid == nullptr)
     {
         return;
     }
-    // Only the sticks that were just plugged in count: one with another
-    // user's key, or a copy, does not lift this tile's suppression.
-    usbkey::UsbDrive drives[26];
-    DWORD cDrives = usbkey::FindKeyDrives(drives, ARRAYSIZE(drives));
-    DWORD cAdded = 0;
-    for (DWORD i = 0; i < cDrives; i++)
-    {
-        DWORD dwLetter = static_cast<DWORD>(drives[i].szRoot[0] - L'A');
-        if (dwLetter < 26 && (dwAddedDrives & (1u << dwLetter)))
-        {
-            if (cAdded != i)
-            {
-                drives[cAdded] = drives[i];
-            }
-            cAdded++;
-        }
-    }
-    HRESULT hr = cAdded ? usbkey::CheckKeyFrom(_pszUserSid, drives, cAdded) : usbkey::E_USBKEY_NO_DEVICE;
-    bool fLifted = _retry.OnInsert(SUCCEEDED(hr));
-    if (fLifted)
+    // Another user's stick, a copy or a made-up key file with this SID does
+    // not open the record, so it leaves the failure in place.
+    HRESULT hr = usbkey::CheckKeyOnDrives(_pszUserSid, dwDriveMask);
+    Trace(L"C OnKeyInserted mask=0x%lx own=0x%08lX", dwDriveMask, static_cast<unsigned long>(hr));
+    if (_retry.OnInsert(SUCCEEDED(hr)))
     {
         _ntsLastFailure = STATUS_SUCCESS;
         _ntsLastFailureSub = STATUS_SUCCESS;
     }
-    Trace(L"C OnKeyInserted added=0x%lx own hr=0x%08lX lifted=%d", dwAddedDrives, static_cast<unsigned long>(hr), fLifted ? 1 : 0);
+}
+
+bool CStickInCredential::CanAutoLogon()
+{
+    return SUCCEEDED(RefreshStatus()) && !_retry.IsSuppressed();
 }
 
 // LogonUI selects the tile once behind the lock screen curtain and again when
@@ -409,7 +405,8 @@ void CStickInCredential::OnKeyInserted(DWORD dwAddedDrives)
 // itself. When the selection follows fresh user input (the curtain being
 // lifted, or the user picking this tile) we ask the provider to re-enumerate
 // and autologon from GetCredentialCount, which LogonUI honours in both cases.
-// Input from before LogonUI attached (the Win+L itself) does not count.
+// Input from before LogonUI attached, or in the first kLockKeysSettleMs after
+// it (the Win+L itself, its keys being let go), does not count.
 HRESULT CStickInCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
     *pbAutoLogon = FALSE;
@@ -417,6 +414,8 @@ HRESULT CStickInCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 
     DWORD dwInput = LastInputTick();
     bool fUserLifted = dwInput != 0 && dwInput != _dwInputAtAdvise &&
+                       (dwInput - _dwAdviseTick) >= kLockKeysSettleMs &&
+                       (dwInput - _dwAdviseTick) < 0x80000000 &&
                        (GetTickCount() - dwInput) < kCurtainInputWindowMs;
     if (fCanAutoLogon && fUserLifted && _pAutoLogonSink)
     {
