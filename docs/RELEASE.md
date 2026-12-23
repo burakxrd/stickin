@@ -12,8 +12,8 @@ bir GitHub Release açar. Taslak elle yayınlanmadan kimse görmez.
 - [ ] **USB olmayan çıkarılabilir sürücüler.** Araç kart okuyucu gibi sürücülerde uyarıyor; provider oradaki
       anahtarı yine kullanıyor. Provider da reddetsin mi? (`DriveKind.h`, TODO madde 3.)
 - [x] **Geri yükleme noktası sıklık ayarı (madde 3b).** Düzeltildi (c28347f), Win11 VM'de doğrulandı.
-- [ ] **Repo herkese açılacak mı?** Açılırsa: Settings → Code security → Private vulnerability reporting'i aç
-      (SECURITY.md buna yönlendiriyor) ve CI paketlere build provenance attestation ekler.
+- [x] **Repo herkese açılacak mı?** Açık; private vulnerability reporting de açık. (Settings → Code security → Private vulnerability reporting
+      SECURITY.md buna yönlendiriyor.) CI paketlere build provenance attestation ekler.
 
 ## 2. Testler
 
@@ -26,11 +26,7 @@ Dallar üst üste: `main` ← `usb-key-v2` ← `security-audit-2` ← `cerezlik/
 ← `yayin/v0.1.0-beta` ← `claude/project-thread-o28y9d` ← `kurucu/inno-setup`. `kurucu/inno-setup`,
 `security-audit-2`'nin son hâlini de içerir (iki daldaki çakışan düzeltmeler orada birleştirildi).
 
-1. [ ] Bu belgeyi getiren PR (`yayin/v0.1.0-beta` → `gece/beta-hazirlik`).
-2. [ ] #4 (`gece/beta-hazirlik` → `security-audit-2`). #3'ün commit'ini de içerir; #3 ayrıca birleştirilmeden
-       kapanabilir ya da önce #3, sonra #4 birleştirilir.
-3. [ ] #2 (`security-audit-2` → `usb-key-v2`).
-4. [ ] `usb-key-v2` → `main` PR'ı. CI yeşil olunca birleştir.
+`kurucu/inno-setup` hepsini içerdiği için tek PR ile `main`'e birleştirilir (2026-12-23).
 
 ## 4. Etiket ve taslak release
 

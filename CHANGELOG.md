@@ -1,9 +1,9 @@
 # Changelog
 
-## [0.1.0-beta] - unreleased
+## [0.1.0-beta] - 2026-12-23
 
-First public beta. Tested in Windows 10 22H2 and Windows 11 virtual machines; results of the latest test
-round are in `docs/VM_TEST.md`.
+First public beta. Tried in Windows 10 22H2 and Windows 11 virtual machines only, not yet on real PCs.
+The programs are not signed, so Windows shows an "unknown publisher" warning.
 
 ### Added
 

@@ -6,9 +6,7 @@ their sign-in, so please report problems privately.
 
 ## Supported versions
 
-StickIn has no release yet. Until the first beta, only the newest code on
-the default branch gets fixes. After that, only the newest release line is
-supported.
+StickIn is in beta. Only the newest release and the newest code on `main` get security fixes.
 
 ## Reporting a vulnerability
 
