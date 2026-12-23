@@ -2,9 +2,13 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,22 +17,220 @@ jobs:
       matrix:
         configuration: [Debug, Release]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: microsoft/setup-msbuild@v2
+      - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
-      - name: Build credential provider
-        run: msbuild CredentialProvider2/CredentialProvider/cpp/SampleV2CredentialProvider.sln /m /p:Configuration=${{ matrix.configuration }} /p:Platform=x64
+      # A tag vX.Y.Z sets the version in the files' properties; other builds are 0.0.0.
+      - name: Set version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        # The tag name goes in through an environment variable, not pasted into
+        # the script, so a tag with a quote in it cannot run as code.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $v = $env:TAG.Substring(1)
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?$') { throw "Tag must look like v1.2.3 or v1.2.3-beta, got $env:TAG" }
+          $h = Get-Content src/shared/Version.h -Raw
+          $h = $h -replace 'MAJOR \d+', "MAJOR $($Matches[1])" -replace 'MINOR \d+', "MINOR $($Matches[2])" `
+                  -replace 'PATCH \d+', "PATCH $($Matches[3])" -replace 'STRING "[^"]*"', "STRING `"$v`""
+          Set-Content src/shared/Version.h $h -NoNewline
+          Get-Content src/shared/Version.h
 
-      - name: Build provisioning tool
-        run: msbuild ProvisioningTool/ProvisioningTool.sln /m /p:Configuration=${{ matrix.configuration }} /p:Platform=x64
+      - name: Build
+        run: msbuild StickIn.sln /m /p:Configuration=${{ matrix.configuration }} /p:Platform=x64
 
-      - uses: actions/upload-artifact@v4
+      # The event message table in StickIn.dll must hold every message in both
+      # languages, with the Turkish text intact (mc.exe reads Messages.mc by its BOM).
+      - name: Check event messages
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System; using System.Runtime.InteropServices; using System.Text;
+          public static class Msg {
+            [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+            public static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
+            [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+            static extern int FormatMessageW(uint flags, IntPtr source, uint id, uint lang, StringBuilder buffer, int size, IntPtr args);
+            public static string Get(IntPtr module, uint severity, uint id, uint lang) {
+              uint full = (severity << 30) | id;
+              var sb = new StringBuilder(4096);
+              // FROM_HMODULE | IGNORE_INSERTS
+              if (FormatMessageW(0x800 | 0x200, module, full, lang, sb, sb.Capacity, IntPtr.Zero) == 0)
+                throw new Exception(string.Format("message 0x{0:X8} lang 0x{1:X}: error {2}", full, lang, Marshal.GetLastWin32Error()));
+              return sb.ToString().Trim();
+            }
+          }
+          '@
+          $dll = Join-Path $PWD 'x64\${{ matrix.configuration }}\StickIn.dll'
+          $m = [Msg]::LoadLibraryExW($dll, [IntPtr]::Zero, 0x22)   # AS_DATAFILE | AS_IMAGE_RESOURCE
+          if ($m -eq [IntPtr]::Zero) { throw "Cannot load $dll" }
+          # Severity, id: see Messages.mc.
+          $messages = @((1, 100), (3, 101), (2, 102), (2, 103), (2, 104), (2, 105), (1, 200), (1, 201))
+          foreach ($msg in $messages) {
+            foreach ($lang in 0x409, 0x41F) {
+              "{0} {1:X}: {2}" -f $msg[1], $lang, [Msg]::Get($m, $msg[0], $msg[1], $lang)
+            }
+          }
+          if ([Msg]::Get($m, 1, 100, 0x41F) -ne '%1 USB anahtarla oturum açtı.') { throw 'Turkish text is garbled' }
+          if ([Msg]::Get($m, 1, 100, 0x409) -ne '%1 signed in with the USB key.') { throw 'English text is wrong' }
+
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      # Unit tests for src/shared (runner is admin: creates a temp user and LSA record).
+      - name: Build and run tests
+        shell: cmd
+        run: |
+          mkdir tests\out
+          cl /nologo /W4 /WX /utf-8 /EHsc /permissive- /std:c++17 ${{ matrix.configuration == 'Debug' && '/MTd /Od /Zi' || '/MT /O2' }} /DUNICODE /D_UNICODE /Fotests\out\ /Fetests\out\UsbKeyTests.exe tests\UsbKeyTests.cpp src\shared\UsbKey.cpp src\shared\Lang.cpp
+          if errorlevel 1 exit /b 1
+          tests\out\UsbKeyTests.exe
+
+      # The released binaries must keep their exploit mitigations: ASLR, DEP,
+      # Control Flow Guard and CET shadow stack compatibility.
+      - name: Check mitigations
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          foreach ($bin in 'x64/Release/StickIn.dll', 'x64/Release/StickInKey.exe') {
+            $out = (dumpbin /nologo /headers $bin) -join "`n"
+            foreach ($want in 'High Entropy Virtual Addresses', 'Dynamic base', 'NX compatible', 'Guard', 'CET compatible') {
+              if ($out -notmatch [regex]::Escape($want)) { Write-Host $out; throw "$bin lacks: $want" }
+            }
+            Write-Host "$bin ok"
+          }
+
+      # What a user downloads: binaries and the setup scripts in one folder.
+      - name: Assemble package
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem setup/*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Error "$($f.Name): $_" }; exit 1 }
+          }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item x64/Release/StickIn.dll dist/
+          Copy-Item x64/Release/StickInKey.exe dist/
+          Copy-Item setup/*, LICENSE, THIRD-PARTY-NOTICES.txt dist/
+
+      # The setup program, made from the same package. Inno Setup 6 is part of
+      # the runner image.
+      - name: Build setup program
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          if ((Get-Content src/shared/Version.h -Raw) -notmatch 'STRING "([^"]+)"') { throw 'No version in Version.h' }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc /Qp "/DAppVersion=$($Matches[1])" "/DPackageDir=$PWD\dist" "/O$PWD\setup-out" installer\StickIn.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+
+      # A false alarm from Microsoft Defender should show up here, not on a
+      # user's PC. Exit code 2: something was found. A scan that cannot run
+      # (no signatures on the runner) only gives a warning.
+      - name: Scan with Microsoft Defender
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          & $mp -SignatureUpdate | Out-Host
+          foreach ($dir in 'dist', 'setup-out') {
+            $out = & $mp -Scan -ScanType 3 -File "$PWD\$dir" -DisableRemediation | Out-String
+            $code = $LASTEXITCODE
+            Write-Host "$dir`: exit code $code`n$out"
+            if ($code -ne 0) {
+              if ($out -match 'Threat\s') { throw "Defender reports something in $dir" }
+              Write-Host "::warning::Defender could not scan $dir (exit code $code)"
+            }
+          }
+          exit 0
+
+      # Installs, updates and removes StickIn on this runner for real.
+      - name: Test setup program
+        if: matrix.configuration == 'Release'
+        shell: powershell
+        run: |
+          $setup = (Get-Item setup-out\StickIn-*-setup.exe).FullName
+          .\tests\SetupTest.ps1 -Setup $setup -PackageDir "$PWD\dist"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: matrix.configuration == 'Release'
         with:
-          name: usb-credential-provider-x64
+          name: stickin-x64
+          path: dist/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.configuration == 'Release'
+        with:
+          name: stickin-setup-x64
+          path: setup-out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure() && matrix.configuration == 'Release'
+        with:
+          name: setup-test-logs
+          path: setup-logs/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.configuration == 'Release'
+        with:
+          name: symbols-x64
           path: |
-            CredentialProvider2/CredentialProvider/cpp/x64/Release/*.dll
-            CredentialProvider2/CredentialProvider/cpp/x64/Release/*.pdb
-            ProvisioningTool/x64/Release/*.exe
-            CredentialProvider2/CredentialProvider/cpp/*.reg
+            x64/Release/StickIn.pdb
+            x64/Release/StickInKey.pdb
+
+  # On a tag vX.Y.Z: take the setup program, zip the package, add checksums and a build provenance
+  # attestation, and open a DRAFT release. Nothing is public until the draft
+  # is published by hand.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      NAME: StickIn-${{ github.ref_name }}-x64
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: stickin-x64
+          path: ${{ env.NAME }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: stickin-setup-x64
+
+      - name: Zip and checksums
+        run: |
+          mv StickIn-*-setup.exe "$NAME-setup.exe"
+          zip -r "$NAME.zip" "$NAME"
+          sha256sum "$NAME-setup.exe" "$NAME.zip" "$NAME/StickIn.dll" "$NAME/StickInKey.exe" | sed "s|$NAME/||" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # Attestations need a public repository (or GitHub Enterprise Cloud).
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        if: github.event.repository.visibility == 'public'
+        with:
+          subject-path: |
+            ${{ env.NAME }}-setup.exe
+            ${{ env.NAME }}.zip
+            ${{ env.NAME }}/StickIn.dll
+            ${{ env.NAME }}/StickInKey.exe
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release create "$TAG" --repo "$REPO" --draft \
+            --title "StickIn $TAG" --generate-notes "$NAME-setup.exe" "$NAME.zip" SHA256SUMS.txt

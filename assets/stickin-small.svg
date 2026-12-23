@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- The same mark drawn on whole pixels for 16 to 24 px icons. -->
+  <g fill="#D99A00" fill-rule="evenodd">
+    <path d="M3 7V3l2-2h6l2 2v4h-2V4l-1-1H6L5 4v3z"/>
+    <path d="M1 7h14v8H1z M3 9v4h10V9z"/>
+    <path d="M4 10h8v1H4z"/>
+  </g>
+</svg>

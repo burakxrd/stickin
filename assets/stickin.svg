@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="StickIn">
+  <!-- A padlock whose keyhole is a USB port. Edges sit on a grid of 8 so it stays sharp at 32 and 64 px. -->
+  <g fill="#D99A00" fill-rule="evenodd">
+    <path d="M64 104V60L100 24h56l36 36v44h-28V72l-20-20h-32L92 72v32z"/>
+    <path d="M40 104h176v128H40z M72 144v56h112v-56z"/>
+    <path d="M80 152h96v16H80z"/>
+  </g>
+</svg>
