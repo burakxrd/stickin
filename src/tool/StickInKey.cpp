@@ -920,10 +920,22 @@ int wmain(int argc, wchar_t** argv)
         return 0;
     }
 
-    ui::PrintIn(ui::kBold, L"\n StickIn");
-    ui::Print(L"  %s", Tx(L"USB key tool", L"USB anahtar aracı"));
+    bool fSplash = ui::Splash();
+    if (fSplash)
+    {
+        ui::Print(L"\n");
+    }
+    else
+    {
+        ui::PrintIn(ui::kBold, L"\n StickIn ");
+    }
+    ui::Print(L" %s", Tx(L"USB key tool", L"USB anahtar aracı"));
     ui::PrintIn(ui::kDim, L"  %hs\n", STICKIN_VERSION_STRING);
-    ui::PrintIn(ui::kAccent, L" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\n");
+    if (!fSplash)
+    {
+        ui::PrintIn(ui::kAccent, L" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\n");
+    }
+    ui::Print(L"\n");
 
     if (!IsElevated())
     {

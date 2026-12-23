@@ -14,7 +14,8 @@
 
 namespace ui
 {
-    constexpr PCWSTR kAccent = L"\x1b[96m";
+    constexpr PCWSTR kAccent = L"\x1b[38;2;217;154;0m";   // the brass of the logo
+    constexpr PCWSTR kCream = L"\x1b[38;2;236;232;222m";
     constexpr PCWSTR kBold = L"\x1b[1;97m";
     constexpr PCWSTR kDim = L"\x1b[90m";
     constexpr PCWSTR kRed = L"\x1b[91m";
@@ -125,6 +126,62 @@ namespace ui
             }
         }
         fputws(psz, stdout);
+    }
+
+    // The logo and the name in block characters. Returns false, and prints
+    // nothing, without colors or in a window too narrow for it.
+    inline bool Splash()
+    {
+        // One character per pixel: b is brass, w is cream. Two rows of
+        // pixels make one line of text.
+        static const PCWSTR kArt[] = {
+            L"    bbbbbb         wwwwwww          ww           ww       bb         ",
+            L"   bb    bb       wwwwwwww   ww     ww           ww       bb         ",
+            L"   bb    bb       ww         ww                  ww       bb         ",
+            L"   bb    bb       ww         ww                  ww       bb         ",
+            L"bbbbbbbbbbbbbb    ww        wwwwww  ww   wwwwww  ww   ww  bb  wwwwww ",
+            L"bbbbbbbbbbbbbb    wwwwwww   wwwwww  ww  wwwwwww  ww  ww   bb  wwwwwww",
+            L"bb          bb     wwwwwww   ww     ww  ww       ww  ww   bb  ww   ww",
+            L"bb bbbbbbbb bb          ww   ww     ww  ww       wwww     bb  ww   ww",
+            L"bb          bb          ww   ww     ww  ww       wwwww    bb  ww   ww",
+            L"bb          bb          ww   ww     ww  ww       ww  ww   bb  ww   ww",
+            L"bbbbbbbbbbbbbb    wwwwwwww   wwwww  ww  wwwwwww  ww   ww  bb  ww   ww",
+            L"bbbbbbbbbbbbbb    wwwwwww     wwww  ww   wwwwww  ww   ww  bb  ww   ww",
+        };
+        constexpr size_t kColumns = 69;
+        static_assert(ARRAYSIZE(kArt) % 2 == 0, "two pixel rows per line");
+
+        CONSOLE_SCREEN_BUFFER_INFO info = {};
+        if (!State().fColor || !GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info) ||
+            info.srWindow.Right - info.srWindow.Left + 1 < static_cast<int>(kColumns) + 2)
+        {
+            return false;
+        }
+
+        fputws(L"\n", stdout);
+        for (size_t y = 0; y < ARRAYSIZE(kArt); y += 2)
+        {
+            WCHAR szLine[2048] = L" ";
+            WCHAR chColor = L' ';
+            for (size_t x = 0; x < kColumns; x++)
+            {
+                WCHAR chTop = kArt[y][x];
+                WCHAR chBottom = kArt[y + 1][x];
+                // The two colors never meet inside one character.
+                WCHAR chNew = chTop != L' ' ? chTop : chBottom;
+                if (chNew != L' ' && chNew != chColor)
+                {
+                    StringCchCatW(szLine, ARRAYSIZE(szLine), chNew == L'b' ? kAccent : kCream);
+                    chColor = chNew;
+                }
+                StringCchCatW(szLine, ARRAYSIZE(szLine),
+                              chTop == L' ' ? (chBottom == L' ' ? L" " : L"\u2584") : (chBottom == L' ' ? L"\u2580" : L"\u2588"));
+            }
+            fputws(szLine, stdout);
+            Color(kReset);
+            fputws(L"\n", stdout);
+        }
+        return true;
     }
 
     // "── 1/3  USB stick"

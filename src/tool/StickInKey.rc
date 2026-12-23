@@ -1,4 +1,6 @@
-// Version resource of StickInKey.exe.
+// Icon and version resource of StickInKey.exe.
+
+1 ICON "../../assets/stickin.ico"
 
 #define STICKIN_FILETYPE    VFT_APP
 #define STICKIN_DESCRIPTION "StickIn USB key tool"

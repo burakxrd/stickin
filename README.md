@@ -1,3 +1,5 @@
+<img src="assets/stickin.svg" alt="" width="96">
+
 # StickIn
 
 English | [Türkçe](README.tr.md)
