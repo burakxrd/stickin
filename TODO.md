@@ -99,6 +99,8 @@ Karar (2026-12-10): beta şimdi değil, aşağıdakiler bitince çıkacak; tam a
    - [x] **Kurulum programı** (`installer/StickIn.iss`, Inno Setup): paketi `Program Files`'a koyar, `install.ps1` /
          `uninstall.ps1`'i `-Quiet` ile çalıştırır. CI derler ve kurup kaldırarak dener (`tests/SetupTest.ps1`).
          VM'de elle: `docs/VM_TEST.md` "Kurulum programı".
+   - [ ] **Araç ekranını güzelleştir:** `StickInKey` konsol çıktısı düzenli ve renkli olsun; Microsoft hesabı
+         e-postanın solunda bir işaretle belli olsun (geliştirici, 2026-12-23).
 8. [ ] **`usb-key-v2` → `main` PR'ı, ardından `v0.1.0-beta` etiketi.** Etiket ve yayından önce kullanıcıya sor.
        Kontrol listesi: `docs/RELEASE.md` (kararlar, test sonuçları, birleştirme sırası, etiket). Sürüm notu
        `CHANGELOG.md`; test sonuçları `docs/VM_TEST.md` sonundaki tabloya yazılır.
@@ -167,7 +169,7 @@ Tasarımda düşünülecekler:
       (Microsoft hesabı hariç; README'de "Windows 10 22H2 sonuçları").
 - [x] Loglama: kendi "StickIn" olay günlüğü (CustomSD: yazma SYSTEM/Yönetici, okuma Yönetici/Event Log Readers),
       EN/TR mesaj tablosu, giriş/blok/kopya/bozuk dosya/anahtar oluşturma-kaldırma olayları. Win10 VM'de doğrulandı.
-- [x] İsim: StickIn (TR arayüzde Takgir). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
+- [x] İsim: StickIn (TR arayüzdeki Takgir adı 2026-12-23'te kaldırıldı, kafa karıştırıyordu). `src/` düzeni, `StickIn.dll`, `StickInKey.exe`, `StickIn.sln`.
 - [x] Erken tuş: kurulumdan sonraki ilk kilitlemede LogonUI ~10 sn geç açılıyor; o sırada basılan tuş perdeyi
       kaldırıyor ama Win+L'den ayırt edilemediği için otomatik giriş olmuyor (trace: SetSelected userLifted=0,
       sonra çağrı yok). Çözüm: giriş düğmesi odaklı, Enter/Space ile giriş yapılır (VM'de doğrulandı).

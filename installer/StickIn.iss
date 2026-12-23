@@ -19,9 +19,9 @@
 
 [Setup]
 AppId={{A84E3C57-0B6D-4F0E-9C5B-7E1D52F6A913}
-AppName={cm:ProductName}
+AppName=StickIn
 AppVersion={#AppVersion}
-AppVerName={cm:ProductName} {#AppVersion}
+AppVerName=StickIn {#AppVersion}
 AppPublisher=burakxrd
 AppPublisherURL=https://github.com/burakxrd/stickin
 AppSupportURL=https://github.com/burakxrd/stickin/issues
@@ -51,7 +51,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 SetupLogging=yes
-UninstallDisplayName={cm:ProductName}
+UninstallDisplayName=StickIn
 UninstallDisplayIcon={app}\StickInKey.exe
 
 [Languages]
@@ -59,10 +59,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [CustomMessages]
-en.ProductName=StickIn
-tr.ProductName=Takgir
 en.KeyTool=StickIn key tool
-tr.KeyTool=Takgir anahtar aracı
+tr.KeyTool=StickIn anahtar aracı
 en.TaskRestorePoint=Create a system restore point first (turns on System Restore if it is off)
 tr.TaskRestorePoint=Önce sistem geri yükleme noktası oluştur (Sistem Geri Yükleme kapalıysa açılır)
 en.TaskGroup=Safety:
@@ -79,12 +77,12 @@ en.ProviderFailed=The sign-in option could not be added. Signing in with your pa
 tr.ProviderFailed=Oturum açma seçeneği eklenemedi. Parola veya PIN ile giriş eskisi gibi çalışır.%n%n%1
 en.FinishedFailed=The files were copied, but the sign-in option could not be added. Run this setup again, or uninstall it in Windows Settings.
 tr.FinishedFailed=Dosyalar kopyalandı ama oturum açma seçeneği eklenemedi. Kurulumu yeniden çalıştırın veya Windows Ayarları'ndan kaldırın.
-en.FinishedOk=The sign-in option is ready. Make a USB key, then lock the PC (Win+L) to try it. Without the key, sign in with your PIN or password as before.
-tr.FinishedOk=Oturum açma seçeneği hazır. USB anahtar oluşturun, sonra denemek için bilgisayarı kilitleyin (Win+L). Anahtar yoksa eskisi gibi PIN veya parolayla girin.
+en.FinishedOk=The sign-in option is ready. Make a USB key, then lock the PC (Win+L) to try it. Without the key, sign in with your PIN or password as before.%n%nTo make a key later: Start menu > StickIn key tool.
+tr.FinishedOk=Oturum açma seçeneği hazır. USB anahtar oluşturun, sonra denemek için bilgisayarı kilitleyin (Win+L). Anahtar yoksa eskisi gibi PIN veya parolayla girin.%n%nAnahtarı sonra oluşturmak için: Başlat menüsü > StickIn anahtar aracı.
 en.MakeKeyNow=Make a USB key now (plug in the USB stick first)
 tr.MakeKeyNow=Şimdi USB anahtar oluştur (önce USB belleği takın)
 en.UninstallFailed=StickIn could not be removed completely, so it stays in the list of installed apps. Try again after a restart.%n%n%1
-tr.UninstallFailed=Takgir tamamen kaldırılamadı, bu yüzden yüklü uygulamalar listesinde kalıyor. Yeniden başlattıktan sonra tekrar deneyin.%n%n%1
+tr.UninstallFailed=StickIn tamamen kaldırılamadı, bu yüzden yüklü uygulamalar listesinde kalıyor. Yeniden başlattıktan sonra tekrar deneyin.%n%n%1
 
 [Tasks]
 Name: "restorepoint"; Description: "{cm:TaskRestorePoint}"; GroupDescription: "{cm:TaskGroup}"; Check: NoRestorePointYet

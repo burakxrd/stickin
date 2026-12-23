@@ -195,7 +195,7 @@ HRESULT CStickInCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
 
     if (SUCCEEDED(hr))
     {
-        hr = SHStrDupW(Tx(L"StickIn USB key", L"Takgir USB anahtar"), &_rgFieldStrings[SFI_LABEL]);
+        hr = SHStrDupW(Tx(L"StickIn USB key", L"StickIn USB anahtar"), &_rgFieldStrings[SFI_LABEL]);
     }
     if (SUCCEEDED(hr))
     {

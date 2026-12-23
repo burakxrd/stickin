@@ -4,7 +4,7 @@ English | [Türkçe](README.tr.md)
 
 StickIn signs you in to Windows with a USB stick. Plug in your stick at the lock screen and Windows
 opens, with no typing. It is a sign-in option (a credential provider) for the Windows sign-in screen,
-plus a small tool, `StickInKey.exe`, that makes the key. In the Turkish interface it is called **Takgir**.
+plus a small tool, `StickInKey.exe`, that makes the key.
 
 > **Beta, use at your own risk.** StickIn runs inside the Windows sign-in screen. It has been tested in
 > Windows 10 and Windows 11 virtual machines, not yet on many real PCs. Your normal password and PIN
@@ -58,7 +58,9 @@ plus a small tool, `StickInKey.exe`, that makes the key. In the Turkish interfac
    `StickIn.dll` to `System32` and registers it.
 3. On the last page, plug in your USB stick and leave **Make a USB key now** ticked. `StickInKey.exe` opens:
    choose the stick, the user and type that user's password. The tool checks the password with Windows and
-   tests the new key at the end. Later you find it in the Start menu as **StickIn key tool**.
+   tests the new key at the end.
+
+If you did not make a key during setup, or need a new one: Start menu → **StickIn key tool** → `1`.
 
 To update, run the newer setup. Your keys keep working.
 

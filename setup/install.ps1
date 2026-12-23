@@ -115,7 +115,7 @@ function Assert-PackageFolderSafe([string[]]$Files) {
     }
     $found = @($found | Select-Object -Unique)
     if ($found.Count -gt 0) {
-        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). Takgir klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
+        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). StickIn klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
     }
 }
 function Write-Info([string]$Text) { Write-Host "   $Text" }
@@ -184,7 +184,7 @@ function New-RestorePointOnce {
 
     # Windows makes at most one restore point per 24 hours by default and
     # silently skips the rest. Lift that limit for this one call.
-    $description = T 'Before installing StickIn' 'Takgir kurulumundan önce'
+    $description = T 'Before installing StickIn' 'StickIn kurulumundan önce'
     $oldFrequency = (Get-ItemProperty -LiteralPath $SrKey -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
     $failure = $null
     if (-not (Test-Path -LiteralPath $StateKey)) { New-Item -Path $StateKey | Out-Null }
@@ -310,7 +310,7 @@ function Install-Provider {
 }
 
 try {
-    $title = T 'StickIn setup' 'Takgir kurulumu'
+    $title = T 'StickIn setup' 'StickIn kurulumu'
     $dllPath = Join-Path $Here $DllName
     if (Test-Path -LiteralPath $dllPath) { $title += ' ' + (Get-Item -LiteralPath $dllPath).VersionInfo.ProductVersion }
     Write-Host $title -ForegroundColor White

@@ -104,7 +104,7 @@ function Assert-PackageFolderSafe([string[]]$Files) {
     }
     $found = @($found | Select-Object -Unique)
     if ($found.Count -gt 0) {
-        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). Takgir klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
+        throw ((T "Other accounts can change the files in {0} ({1}). Copy the StickIn folder into your own Downloads or Desktop folder and run it from there." "{0} içindeki dosyaları başka hesaplar da değiştirebilir ({1}). StickIn klasörünü kendi İndirilenler veya Masaüstü klasörünüze kopyalayıp oradan çalıştırın.") -f $Here, ($found -join ', '))
     }
 }
 
@@ -148,7 +148,7 @@ function Remove-TraceDir {
     }
 }
 try {
-    $title = T 'StickIn uninstall' 'Takgir kaldırma'
+    $title = T 'StickIn uninstall' 'StickIn kaldırma'
     Write-Host $title -ForegroundColor White
     Write-Host ('-' * $title.Length)
 
@@ -214,7 +214,7 @@ try {
         Write-Ok (T 'Done. The winlogin.key file on your USB stick is now useless; you can delete it.' 'Bitti. USB bellekteki winlogin.key dosyası artık işe yaramaz, silebilirsiniz.')
         exit 0
     }
-    Write-Warn (T 'The sign-in option is removed, but stored passwords are still on this PC. If StickIn is installed again, the USB key works again. Run "StickInKey.exe --remove-all" as administrator to remove them, or change the passwords.' 'Oturum açma seçeneği kaldırıldı ama saklanan parolalar hâlâ bu bilgisayarda. Takgir yeniden kurulursa USB anahtar yine çalışır. Silmek için yönetici olarak "StickInKey.exe --remove-all" çalıştırın veya parolaları değiştirin.')
+    Write-Warn (T 'The sign-in option is removed, but stored passwords are still on this PC. If StickIn is installed again, the USB key works again. Run "StickInKey.exe --remove-all" as administrator to remove them, or change the passwords.' 'Oturum açma seçeneği kaldırıldı ama saklanan parolalar hâlâ bu bilgisayarda. StickIn yeniden kurulursa USB anahtar yine çalışır. Silmek için yönetici olarak "StickInKey.exe --remove-all" çalıştırın veya parolaları değiştirin.')
     exit 2
 } catch {
     Write-Host ''

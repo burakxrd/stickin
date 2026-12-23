@@ -2,7 +2,7 @@
 
 [English](README.md) | Türkçe
 
-Windows oturumunu bir USB bellekle açan bir oturum açma seçeneği (credential provider, LogonUI eklentisi) ve anahtarı oluşturan `StickInKey` aracı. Türkçe arayüzde adı **Takgir**.
+Windows oturumunu bir USB bellekle açan bir oturum açma seçeneği (credential provider, LogonUI eklentisi) ve anahtarı oluşturan `StickInKey` aracı.
 Microsoft'un `SampleV2CredentialProvider` örneğinden türetildi.
 
 ## Nasıl çalışır
@@ -194,8 +194,8 @@ bilgisayarlarda Windows imzasız dosyaları istisnasız engeller, StickIn orada 
 [docs/SIGNING.md](docs/SIGNING.md)).
 
 Kurulum programı dosyaları `C:\Program Files\StickIn` klasörüne koyar ve paketteki `install.ps1`'i çalıştırır.
-Son sayfadaki "Şimdi USB anahtar oluştur" kutusu `StickInKey.exe`'yi açar; araç sonra Başlat menüsünde
-**Takgir anahtar aracı** adıyla durur. Sessiz kurulum: `/VERYSILENT /SUPPRESSMSGBOXES`, geri yükleme noktası
+Son sayfadaki "Şimdi USB anahtar oluştur" kutusu `StickInKey.exe`'yi açar; kutuyu kaldırdıysanız ya da sonra
+yeni anahtar gerekirse: Başlat menüsü → **StickIn anahtar aracı** → `1`. Sessiz kurulum: `/VERYSILENT /SUPPRESSMSGBOXES`, geri yükleme noktası
 istenmiyorsa ek olarak `/MERGETASKS="!restorepoint"`. Çıkış kodu 20: dosyalar kopyalandı ama oturum açma seçeneği
 eklenemedi.
 
@@ -219,7 +219,7 @@ Eski (v1, DPAPI) `winlogin.key` dosyaları bu sürümle çalışmaz. Tool ile ye
 
 ## Kaldırma
 
-**Ayarlar → Uygulamalar → Yüklü uygulamalar → Takgir → Kaldır** (zip paketinde `Uninstall.cmd`): tüm kullanıcıların saklı kayıtlarını (`StickInKey.exe --remove-all`), provider kaydını,
+**Ayarlar → Uygulamalar → Yüklü uygulamalar → StickIn → Kaldır** (zip paketinde `Uninstall.cmd`): tüm kullanıcıların saklı kayıtlarını (`StickInKey.exe --remove-all`), provider kaydını,
 blok listesini, StickIn olay günlüğünü ve DLL'i siler. Geri yükleme noktası notu kalır, yeniden kurulumda tekrar nokta oluşturulmaz.
 USB'deki `winlogin.key` artık işe yaramaz, silinebilir.
 
@@ -234,7 +234,7 @@ Bu provider parola tile'ını gizlemez, normalde parola ile giriş hep mümkünd
    yapar ve "Otomatik Onarım" ekranında **Gelişmiş seçenekler**'i sunar. Windows 11'in yeni sürümleri (26100,
    VM'de denendi) tanılamadan sonra bir sorun bulamazsa menüyü göstermeden normal açılabilir; o zaman başka bir
    bilgisayarda hazırlanan Windows kurulum veya kurtarma USB'sinden açıp **Bilgisayarınızı onarın** seçin.
-2. Sorun Gider → Gelişmiş seçenekler. En kolayı **Sistem Geri Yükleme**: kurulumun oluşturduğu "Takgir
+2. Sorun Gider → Gelişmiş seçenekler. En kolayı **Sistem Geri Yükleme**: kurulumun oluşturduğu "StickIn
    kurulumundan önce" noktasını seçin. O nokta yoksa veya işe yaramazsa **Komut İstemi** ile devam edin.
 3. `reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE`
 4. `reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f`

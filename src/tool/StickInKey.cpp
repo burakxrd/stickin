@@ -405,14 +405,20 @@ namespace
     // Password buffers: max length + CR + LF + terminator.
     constexpr DWORD kPasswordBufferChars = usbkey::kMaxPasswordChars + 3;
 
-    bool GetVerifiedPassword(PCWSTR pszUser, PCWSTR pszDomain, _Out_writes_(cch) PWSTR pszPassword, DWORD cch)
+    // pszShownUser: the Windows user name, also for a Microsoft account, whose
+    // pszUser is an e-mail address.
+    bool GetVerifiedPassword(PCWSTR pszShownUser, bool fMicrosoftAccount, PCWSTR pszUser, PCWSTR pszDomain,
+                             _Out_writes_(cch) PWSTR pszPassword, DWORD cch)
     {
         WCHAR szConfirm[kPasswordBufferChars];
         bool fOk = false;
 
         for (int attempt = 0; attempt < kMaxPasswordTries && !fOk; attempt++)
         {
-            wprintf(Tx(L"\nPassword of '%s' (not shown): ", L"\n'%s' parolası (gösterilmez): "), pszUser);
+            wprintf(fMicrosoftAccount
+                        ? Tx(L"\nMicrosoft account password of '%s' (not shown): ", L"\n'%s' için Microsoft hesabı parolası (gösterilmez): ")
+                        : Tx(L"\nPassword of '%s' (not shown): ", L"\n'%s' parolası (gösterilmez): "),
+                    pszShownUser);
             if (FAILED(ReadPassword(pszPassword, cch)))
             {
                 wprintf(Tx(L"ERROR: Could not read the password. It can be at most %lu characters.\n",
@@ -556,7 +562,7 @@ namespace
         SecureZeroMemory(&existing, sizeof(existing));
 
         WCHAR szPassword[kPasswordBufferChars];
-        if (!GetVerifiedPassword(szLogonUser, szLogonDomain, szPassword, ARRAYSIZE(szPassword)))
+        if (!GetVerifiedPassword(szUser, kind == usbkey::AccountKind::MicrosoftAccount, szLogonUser, szLogonDomain, szPassword, ARRAYSIZE(szPassword)))
         {
             wprintf(Tx(L"No key was made. Nothing was changed.\n", L"Anahtar oluşturulmadı. Hiçbir şey değişmedi.\n"));
             return 1;
@@ -875,7 +881,7 @@ int wmain(int argc, wchar_t** argv)
         return 0;
     }
 
-    wprintf(Tx(L"StickIn key tool %hs\n", L"Takgir anahtar aracı %hs\n"), STICKIN_VERSION_STRING);
+    wprintf(Tx(L"StickIn key tool %hs\n", L"StickIn anahtar aracı %hs\n"), STICKIN_VERSION_STRING);
     wprintf(L"-------------------------\n");
 
     if (!IsElevated())
