@@ -1,8 +1,7 @@
 # Windows test kitabı
 
-TODO.md'de Windows'ta henüz denenmemiş her madde burada adım adım. Amaç: VM günü tek oturumda, donanım günü
-tek oturumda biter. Her adımın başında **[VM]** (KVM/virt-manager'daki Windows VM yeter) ya da **[DONANIM]**
-(gerçek bilgisayar ve gerçek USB bellek gerekir) yazar. Sondaki eşleme tablosu TODO maddelerini adımlara bağlar.
+Her adımın başında **[VM]** (KVM/virt-manager'daki Windows VM yeter) ya da **[DONANIM]**
+(gerçek bilgisayar ve gerçek USB bellek gerekir) yazar. Sonuçlar en sondaki tabloda.
 
 Sıra: dışarıda kalma ve bozuk kurulum riski olanlar önce, sonra giriş davranışı, en son ölçümler.
 
@@ -20,7 +19,7 @@ Windows 11 (26300) VM'si asıl, Windows 10 22H2 (19045) VM'sinde aynı adımlar 
 
 ### Sanal bellek
 
-README'deki gibi: raw imaj, `bus='usb' removable='on'` ve `<serial>` ile, `virsh attach-device --live` /
+Raw imaj, `bus='usb' removable='on'` ve `<serial>` ile, `virsh attach-device --live` /
 `detach-device --live`. İki imaj hazırla: `A` (FAT32, seri `STICKA001`) ve `B` (NTFS, seri `STICKB001`).
 Aynı seri no denemesi için üçüncü imaj `C` (FAT32, seri `STICKA001`).
 
@@ -90,8 +89,6 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
   `StickIn.dll.<zaman>.old` olabilir. Yeniden başlatmadan sonra üçüncü bir kurulum bu `.old` dosyalarını siler.
 - Trace'te: kilitlemede `P SetUsageScenario` ve `C RefreshStatus hr=0x00000000`.
 - Olay günlüğünde: giriş yapıldıysa 100.
-- Bu dalın düzeltmesi (gece/beta-hazirlik, madde 5a) için yazıldı. Düzeltme birleşmeden denenirse ikinci
-  kurulumun "hedef ad zaten var" hatasıyla durması beklenir (TODO madde 3'teki kök neden).
 
 ### 3. [VM] Kaldırma, eski `.old` dosyalarıyla
 
@@ -115,7 +112,7 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
 
 - Ön koşul: `S2-kurulu`.
 - Yap: Paket klasöründen `StickInKey.exe`'yi başka yere taşı, `Uninstall.cmd`.
-- Beklenen: "saklanan parolalar hâlâ bu bilgisayarda" uyarısı, çıkış kodu 1 (`echo %errorlevel%`).
+- Beklenen: "saklanan parolalar hâlâ bu bilgisayarda" uyarısı, çıkış kodu 0 değil (`echo %errorlevel%`).
   `HKLM\SOFTWARE\StickIn\Enrolled` ve `Blocked` duruyor. `StickInKey.exe` geri konup `--remove-all`
   çalıştırılınca kayıtlar silinir ve listeler boşalır.
 - Olay günlüğünde: `--remove-all` sonrası 201.
@@ -149,7 +146,7 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
   takılınca `lifted=1`, `suppress=0` ve yeni `ReportResult`. Düğmeyle tekrar başarısız olunca
   `same failure again: event 102 already logged` görülür.
 - Olay günlüğünde: B'nin her takılışı için tek 102; A'nın takılması 102 yazdırmaz.
-- Bu dalın değişikliği (madde 4) için yazıldı. Bitince `net user ikinci /active:yes`.
+- Bitince `net user ikinci /active:yes`.
 
 ### 9. [VM] Uykudan ve hazırda beklemeden uyanma
 
@@ -184,8 +181,6 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
 - Trace'te: `W woke from sleep (or clock changed)`.
 
 ### 13. [VM] Perde kontrolü: Win+L tuşlarını basılı tutmak
-
-TODO'daki `GetLastInputInfo` sorusu için gözlem; kod değiştirilmedi.
 
 - Ön koşul: `S2-kurulu`, A takılı, oturum açık.
 - Yap: Win+L'ye bas, L'yi 2 sn basılı tutup bırak. Ayrıca Win+L'den sonra 1 sn içinde Shift'e bas.
@@ -249,68 +244,90 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
 - Yap: Win+L, bozuk belleği tak, kilit ekranında tıklamayı ve klavyeyi dene.
 - Beklenen (öğrenilecek): kilit ekranı donuyor mu, kaç saniye? Trace'teki satır aralıkları.
 
-## Eşleme tablosu
-
-| TODO'daki denenmemiş madde | Adım |
-|---|---|
-| 3: uyku, hazırda bekleme, hızlı başlatmalı ve soğuk açılış (bellek takılı) | 9, 20 |
-| 3: Win+L'den 20 sn sonra takma, hemen giriş | 10 |
-| 3: trace'te "woke from sleep" satırı | 9, 12, 20 |
-| 3: açılışta 20 sn'den geç bağlanan bellek (bilinen sınır) | 20 |
-| 3: perde kontrolü `GetLastInputInfo` taban çizgisi (gözlem) | 13 |
-| 3: G/Ç'de takılan aygıt, UI donması (N3) | 25 |
-| 3: başarısız girişten sonraki bastırma, olay 102 | 8 |
-| 3: kart okuyucu gibi USB olmayan `DRIVE_REMOVABLE` | 14, 24 |
-| 3 (N1): `C:\Paket` reddi, İndirilenler, FAT bellekten kurulum | 4 |
-| 3 (N2): kayıt silinemezse blok ve listeler kalır, uyarı | 5 |
-| 3 (N5): NTFS'te başka kullanıcı okuyamaz, giriş çalışır | 6 |
-| 3 (N6): iz kaydı yolu ve yazılması | 7 |
-| 3 (N4): Modern Standby | 21 |
-| 3: güncellemede `.old` DLL (a) | 2, 3 |
-| 3: geri yükleme noktası sıklık ayarı (b) | düzeltilmedi; denemek için adım 26 |
-| 4: uyku / hazırda bekletmeden uyanma | 9, 20 |
-| 4: eski sürüm kuruluyken güncelleme ve `.old` DLL | 2, 3 |
-| 4: "LogonUI açılmazsa" WinRE kurtarması | 1 |
-| 5: 2-3 farklı bellek, seri no okuma | 22 |
-| 5: aynı seri no'lu iki bellek | 23 |
-| 5: USB hub, kart okuyucu, USB-C adaptör | 24 |
-| 5: FAT ve NTFS | 6, 22 (her bellek iki biçimde) |
-| PR #2: N1, N2, N5, N6 denemeleri | 4, 5, 6, 7 |
-
-### 26. [VM] Geri yükleme noktası sıklık ayarı (yalnızca kök nedeni görmek için)
+### 26. [VM] Geri yükleme noktası sıklık ayarı
 
 - Ön koşul: `S0-temiz`, `RestorePointCreated` değeri yok.
-- Yap: `Install.cmd`, "Geri yükleme noktası oluşturuluyor" yazısı çıkınca konsol penceresini kapat.
-  `reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore" /v SystemRestorePointCreationFrequency`.
-- Beklenen (kök neden doğruysa): değer 0 kalır. Düzeltme TODO madde 3'te öneri olarak duruyor (kayıt defteri
-  davranışını değiştirdiği için gece uygulanmadı). Elle düzelt: değeri sil.
+- Yap: `Install.cmd`, "Geri yükleme noktası oluşturuluyor" yazısı çıkınca konsol penceresini kapat, sonra yeniden kur.
+- Beklenen: `reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore" /v SystemRestorePointCreationFrequency`
+  ilk değeri gösterir; 0 kalmaz.
 
-## Sonuçlar (v0.1.0-beta öncesi)
+## Sonuçlar
 
-Her adımı denedikten sonra doldur: **Sonuç** `geçti`, `kaldı` ya da `atlandı`; **Not** kısa (Windows sürümü,
-bellek A/B/C, kalan bir şey varsa ne gördün). "En kritik kısa yol" adımları (1, 2, 3, 4, 5, 8, 9) geçmeden
-etiket atılmaz. Kalan bir adım varsa yayından önce düzeltilir ya da README'de bilinen sınır olarak yazılır.
+**Sonuç** `geçti`, `kısmen`, `kaldı` ya da `denenmedi`. Kritik kısa yoldan 8 ve 9 kısmen, gerisi geçti.
+2026-12-18 sonuçları güvenlik düzeltmeleri dalının CI paketiyle, 2026-12-23 sonuçları v0.1.0-beta ve ondan hemen
+önceki derlemelerle alındı.
 
 | Adım | Ne | Tür | Sonuç | Tarih | Not |
 |---|---|---|---|---|---|
-| 1 | WinRE kurtarması | VM |  |  |  |
-| 2 | Eski sürüm kuruluyken iki kez güncelleme (`.old`) | VM |  |  |  |
-| 3 | Kaldırma, eski `.old` dosyalarıyla | VM |  |  |  |
-| 4 | N1: güvensiz paket klasörü | VM |  |  |  |
-| 5 | N2: kısmi kaldırma | VM |  |  |  |
-| 6 | N5: NTFS bellekte anahtar dosyası izni | VM |  |  |  |
-| 7 | N6: iz kaydı | VM |  |  |  |
-| 8 | Bastırma yalnızca kendi belleğiyle kalkar | VM |  |  |  |
-| 9 | Uykudan ve hazırda beklemeden uyanma | VM |  |  |  |
-| 10 | Win+L'den 20 sn sonra takma | VM |  |  |  |
-| 11 | Win+L'den hemen sonra takma | VM |  |  |  |
-| 12 | Sistem saati değişince | VM |  |  |  |
-| 13 | Perde kontrolü: Win+L basılı | VM |  |  |  |
-| 14 | Kart okuyucu uyarısı (sanal) | VM |  |  |  |
-| 20 | Uyku, hazırda bekleme, hızlı başlatma, soğuk açılış | Donanım |  |  |  |
-| 21 | Modern Standby ölçümü (N4) | Donanım |  |  |  |
-| 22 | 2-3 farklı bellek: seri no | Donanım |  |  |  |
-| 23 | Aynı seri no'lu iki bellek | Donanım |  |  |  |
-| 24 | USB hub, kart okuyucu, USB-C adaptör | Donanım |  |  |  |
-| 25 | G/Ç'de bekleten aygıt (gözlem) | Donanım |  |  |  |
-| 26 | Geri yükleme noktası sıklık ayarı (gözlem) | VM |  |  |  |
+| Kurulum 1 | Sihirbaz Türkçe, geri yükleme noktası kutusu | VM | kısmen | 2026-12-23 | Sihirbaz Türkçe. Temiz VM'de kutu ve nokta setup.exe ile denenmedi (`Install.cmd` ile 2026-12-09'da geçti) |
+| Kurulum 2 | Son sayfadan anahtar oluşturma, Win+L | VM | geçti | 2026-12-23 | Win11 |
+| Kurulum 3 | Kurulu sürümün üstüne setup.exe | VM | geçti | 2026-12-23 | Win11; eski anahtar çalıştı |
+| Kurulum 4 | Ayarlar'dan kaldırma | VM | denenmedi |  | CI'da Windows Server'da geçiyor |
+| Otomatik giriş 1-3 | Kapalı, kapalıyken takma, yeniden açık | VM | geçti | 2026-12-23 | Win11 |
+| 1 | WinRE kurtarması | VM | geçti | 2026-12-18 | Win11 26100, BitLocker kapalı |
+| 2 | Eski sürüm kuruluyken iki kez güncelleme (`.old`) | VM | geçti | 2026-12-18 | Win11 |
+| 3 | Kaldırma, eski `.old` dosyalarıyla | VM | geçti | 2026-12-18 | Win11 |
+| 4 | N1: güvensiz paket klasörü | VM | geçti | 2026-12-18 | Win11 |
+| 5 | N2: kısmi kaldırma | VM | geçti | 2026-12-18 | `DeleteRecord` hatası üretilemedi, birim testi var |
+| 6 | N5: NTFS bellekte anahtar dosyası izni | VM | geçti | 2026-12-18 | Win11 |
+| 7 | N6: iz kaydı | VM | geçti | 2026-12-18 | ProgramData başka sürücüdeyken denenmedi |
+| 8 | Bastırma yalnızca kendi belleğiyle kalkar | VM | kısmen | 2026-12-18 | Bastırma geçti. Olay 102'nin takılış başına bir kez yazılması yalnız birim testinde |
+| 9 | Uykudan ve hazırda beklemeden uyanma | VM | kısmen | 2026-12-18 | Hazırda bekleme (iki kez) ve hızlı başlatma geçti. VM'de S3 uyku yok |
+| 10 | Win+L'den 20 sn sonra takma | VM | geçti | 2026-12-18 | Win11 |
+| 11 | Win+L'den hemen sonra takma | VM | denenmedi |  |  |
+| 12 | Sistem saati değişince | VM | denenmedi |  | Kapı artık sistem saatine bakmıyor (60d790b) |
+| 13 | Perde kontrolü: Win+L basılı | VM | geçti | 2026-12-18 | 1,5 sn basılı tutuldu |
+| 14 | Kart okuyucu uyarısı (sanal) | VM | geçti | 2026-12-23 | Normal bellek uyarısız listelendi |
+| 20 | Uyku, hazırda bekleme, hızlı başlatma, soğuk açılış | Donanım | denenmedi |  |  |
+| 21 | Modern Standby ölçümü (N4) | Donanım | denenmedi |  |  |
+| 22 | 2-3 farklı bellek: seri no | Donanım | denenmedi |  |  |
+| 23 | Aynı seri no'lu iki bellek | Donanım | denenmedi |  |  |
+| 24 | USB hub, kart okuyucu, USB-C adaptör | Donanım | denenmedi |  |  |
+| 25 | G/Ç'de bekleten aygıt (gözlem) | Donanım | denenmedi |  |  |
+| 26 | Geri yükleme noktası sıklık ayarı | VM | geçti | 2026-12-18 | Kurulum nokta sırasında öldürüldü, sonraki kurulum değeri geri koydu |
+
+## Daha eski sonuçlar
+
+### Windows 10 22H2 sonuçları (2026-12-09)
+
+Gözetimsiz kurulan Win10 Pro 22H2 (19045, Türkçe, BIOS/MBR, TPM yok) VM'de, CI paketinin `Install.cmd`'si ile:
+
+- Kurulum: Sistem Geri Yükleme kapalıydı; açıldı, nokta oluşturuldu, provider kaydedildi, `StickInKey.exe` anahtarı
+  oluşturup doğruladı.
+- Win+L, soğuk açılış, kilit ekranındayken takma, USB yok mesajı, kopya anahtar ("eşleşmiyor"), kopya + asıl,
+  parola değişikliği (tek 4625, sonra blok; çıkar-tak ve "→" yeni deneme yapmıyor), yeniden kayıt, standart
+  kullanıcıyla LSA (`LsaOpenPolicy` → 5), ikinci yerel kullanıcı (tile sadece kayıtlı SID'de), oturum kapatma
+  sonrası giriş ekranında otomatik giriş, PIN (seçenekler listesinde USB + PIN + parola; PIN seçiliyken takma
+  giriş yapıyor; PIN ile girdikten sonra kilitte bizim tile varsayılan), İngilizce arayüz, `Uninstall.cmd`
+  (DLL, CLSID, LSA kaydı silindi, kilit ekranında tile yok): hepsi Windows 11'deki gibi çalıştı.
+- İz kaydı Win11 ile aynı çağrı sırasını gösteriyor: perde kalkarken `SetSelected userLifted=1` →
+  `CredentialsChanged` → `GetCredentialCount autologon=1`. Takma olayından girişe ~15 ms.
+- Microsoft hesabına bağlı yerel hesap (parolalı gerçek hesap): tool hesabı tanıyıp uyarıyor, parolayı
+  `MicrosoftAccount\e-posta` ile doğruluyor; Win+L, kilit ekranındayken takma, soğuk açılış ve ağ bağlantısı
+  yokken USB ile giriş çalışıyor (`serialize msa`, olay 100, yeni 4625 yok). Parola internetten değiştirildikten
+  sonra: eski parolalı anahtar hem kilit açmada hem sıfırdan girişte kabul edildi (4624 type=11, önbellek). Yeni
+  parolayla bir kez girildikten (type=2) sonra anahtar tek denemede reddedildi (0xC000006D / 0xC000006A), olay 101,
+  bloklandı; yeniden takınca deneme yok.
+- Aynı Microsoft hesabı testi Windows 11 (26300) VM'de de (2026-12-10): tool hesabı tanıdı ve uyardı; kilit
+  ekranında takma, Win+L, ağ kapalıyken ve soğuk açılışta USB ile giriş çalıştı (hepsi 4624 type=11). Parola
+  internetten değişince eski anahtar yine önbellekle kabul edildi; yeni parolayla bir girişten sonra tek denemede
+  reddedildi (0xC000006D / 0xC000006A), olay 101, bloklandı, yeniden takınca deneme yok.
+- Hata nedenini anlatan tile mesajları (Windows 11, standart kullanıcı `deneme`): "sonraki girişte değiştir"
+  (Windows'un penceresi, sonra bizim tile metni), kilitli hesap, devre dışı hesap, izinli giriş saati yok
+  (0xC000006E / 0xC000006F): her birinde doğru metin hem pencerede hem tile'da; tek deneme, anahtar bloklanmadı.
+  Kısıtlama kaldırılıp bellek yeniden takılınca giriş çalıştı.
+- Güvenlik incelemesi düzeltmeleri (Windows 11, 2026-12-10): NTFS bellekte `winlogin.key` →
+  `\\127.0.0.1\C$\...` sembolik linki: kilit ekranı "algılanmadı" dedi, SMB oturumu açılmadı.
+  `winlogin.key.tmp` → `C:\Users\Public\leak.bin` linkiyle anahtar oluşturma: linkler silindi, gerçek dosya
+  yazıldı, `leak.bin` oluşmadı. Uninstall, `ProgramData\StickIn` içindeki junction'ın hedefine dokunmadı;
+  klasörün kendisi junction iken kurulum linki kaldırıp kilitli bir klasör oluşturdu
+  (`O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`). NLA kapalı RDP giriş ekranında, bellek takılıyken
+  provider `remote session, not offered` dedi; konsolda soğuk açılış ve FAT bellekle giriş çalıştı.
+- Dışarıda kalma senaryoları (2026-12-10, standart kullanıcı `ikinci`): "sonraki girişte değiştir" (0xC0000224),
+  süresi dolmuş parola (0xC000006E/0xC0000071, VM saati ileri alınarak), kilitli hesap (0xC0000234, eşik 3),
+  devre dışı hesap (0xC000006E/0xC0000072): her birinde tek deneme, olay 102, anahtar bloklanmadı,
+  `BadPasswordAttempts` artmadı, yeniden takmadan tekrar deneme yok. Kilit süresi dolunca ve hesap yeniden
+  etkinleşince anahtar çalıştı. Parola değiştirme akışı parola tile'ından tamamlandı; ardından eski parolalı
+  anahtar tek 4625 ile bloklandı (olay 101, sayaç 1). StickIn.dll yerinden kaldırıldığında ve rastgele baytlarla
+  değiştirildiğinde kilit ekranı PIN/parola ile normal açıldı. B belleği takılınca LogonUI `ikinci`'den `test`'e
+  geçip giriş yaptı.

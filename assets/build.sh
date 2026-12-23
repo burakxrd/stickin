@@ -1,6 +1,6 @@
 #!/bin/sh
-# Rebuilds every image made from the two SVG files. Needs rsvg-convert and
-# ImageMagick. Run it after changing an SVG and commit the results.
+# Rebuilds every image made from the SVG files. Needs rsvg-convert,
+# ImageMagick and the JetBrains Mono font (social.svg only). Run it after changing an SVG and commit the results.
 set -eu
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
@@ -27,3 +27,6 @@ done
 # shows it at about 34 px, so the mark fills most of the square.
 png stickin.svg 128 tile
 magick -size 128x128 xc:'#1B1B1B' "$tmp/tile.png" -gravity center -composite -alpha off -type TrueColor BMP3:../src/provider/tileimage.bmp
+
+# GitHub social preview (repository Settings, Social preview).
+rsvg-convert -w 1280 -h 640 social.svg -o social.png
