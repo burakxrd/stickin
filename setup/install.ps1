@@ -26,6 +26,7 @@ $env:PSModulePath = Join-Path $PSHOME 'Modules'
 $Here        = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProductName = 'StickIn'
 $DllName     = 'StickIn.dll'
+$RecoverName = 'stickin-off.cmd'
 $OldDllName  = 'SampleV2CredentialProvider.dll'   # name used by builds before the rename
 $Clsid       = '{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}'
 $OldClsid    = '{5fd3d285-0dd9-4362-8855-e0abaacd4af6}'   # earlier builds used the sample's CLSID
@@ -39,6 +40,7 @@ $LogKey      = 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\StickIn'
 # environment variables (SystemRoot, ProgramData) to point at a folder it controls.
 $System32    = [Environment]::SystemDirectory
 $ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
+$WindowsDir  = [Environment]::GetFolderPath('Windows')
 $SystemDrive = [IO.Path]::GetPathRoot($System32).TrimEnd('\')
 # Who may use the StickIn event log: SYSTEM and Administrators read, write and
 # clear (0x7); Event Log Readers read (0x1). Nobody else can read it or write
@@ -245,6 +247,10 @@ function Install-Provider {
     }
     Write-Ok ((T "Copied {0} to {1}." "{0}, {1} klasörüne kopyalandı.") -f $DllName, $System32)
 
+    # Before the registration: whoever needs the recovery command must have it.
+    Copy-Item -LiteralPath (Join-Path $Here $RecoverName) -Destination (Join-Path $WindowsDir $RecoverName) -Force
+    Write-Ok ((T "If the sign-in screen ever fails to open, type this in the recovery Command Prompt: {0}" "Giriş ekranı bir gün açılmazsa kurtarma Komut İstemi'ne şunu yazın: {0}") -f (Join-Path $WindowsDir 'stickin-off'))
+
     foreach ($old in @("$CpRoot\$OldClsid", "$ClsidRoot\$OldClsid")) {
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     }
@@ -317,7 +323,7 @@ try {
     Write-Host ('-' * $title.Length)
 
     # The restore point step uses no other file of the package.
-    if ($Step -ne 'RestorePoint') { Assert-PackageFolderSafe @($DllName, 'StickInKey.exe') }
+    if ($Step -ne 'RestorePoint') { Assert-PackageFolderSafe @($DllName, 'StickInKey.exe', $RecoverName) }
 
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw (T 'This build is for 64-bit Windows only.' 'Bu sürüm sadece 64 bit Windows içindir.')

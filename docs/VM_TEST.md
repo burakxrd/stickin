@@ -79,6 +79,13 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
 - Not: LogonUI'yi gerçekten çökertmek gerekmez; denenen, kurtarma komutlarının yazıldığı gibi çalışması.
   Bitince `S2-kurulu`'ya dön.
 
+### 1b. [VM] Kurtarma komutu (`stickin-off`)
+
+- Ön koşul: `S2-kurulu`, `stickin-off.cmd` içeren sürüm.
+- Yap: Kurtarma ortamında Komut İstemi'ni aç, `C:\Windows\stickin-off` yaz, sonunda bir tuşa bas.
+- Beklenen: "StickIn is off" yazar, bilgisayar yeniden başlar. StickIn tile'ı yok, parola ve PIN çalışıyor.
+  Kurulum yeniden çalıştırılınca eski anahtarla giriş yine çalışır.
+
 ### 2. [VM] Eski sürüm kuruluyken iki kez üst üste güncelleme (`.old` DLL)
 
 - Ön koşul: `S1-eski`. Win+L ile bir kez kilitle ve aç (LogonUI eski DLL'i yüklesin).

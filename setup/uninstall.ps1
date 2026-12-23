@@ -200,7 +200,8 @@ try {
     $oldDll = Join-Path $System32 $OldDllName
     # StickIn.dll.old and StickIn.dll.<id>.old: DLLs set aside by updates.
     $setAside = @(Get-ChildItem -LiteralPath $System32 -Filter "$DllName.*old" -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    foreach ($file in @($target, $oldDll) + $setAside) {
+    $recover = Join-Path ([Environment]::GetFolderPath('Windows')) 'stickin-off.cmd'
+    foreach ($file in @($target, $oldDll, $recover) + $setAside) {
         if (Test-Path -LiteralPath $file) {
             try {
                 Remove-Item -LiteralPath $file -Force

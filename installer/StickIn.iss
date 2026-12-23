@@ -95,6 +95,7 @@ Source: "{#PackageDir}\StickIn.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\StickInKey.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\install.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PackageDir}\stickin-off.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PackageDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
