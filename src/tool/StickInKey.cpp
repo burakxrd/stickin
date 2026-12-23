@@ -19,6 +19,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../shared/AutoSignIn.h"
 #include "../shared/EventLog.h"
 #include "../shared/Lang.h"
 #include "../shared/UsbKey.h"
@@ -367,7 +368,7 @@ namespace
     }
 
     // ENTER alone gives the default. Yes is the default only where going on
-    // changes nothing yet.
+    // changes nothing yet or is easy to undo.
     bool AskYesNo(PCWSTR pszQuestion, bool fDefaultYes)
     {
         ui::Print(fDefaultYes ? Tx(L"%s [Y/n]: ", L"%s [E/h]: ") : Tx(L"%s [y/N]: ", L"%s [e/H]: "), pszQuestion);
@@ -868,6 +869,36 @@ namespace
         return 0;
     }
 
+    // Turns automatic sign-in on or off, for every user of this PC.
+    int ChangeAutoSignIn()
+    {
+        bool fOn = autosignin::IsOn();
+        ui::Print(L"%s", Tx(L"\n - On: with the USB key plugged in, Windows opens by itself when you lift the lock\n"
+                            L"   screen, or as soon as you plug the key in.\n"
+                            L" - Off: the USB key still signs you in without a password, but only after you press\n"
+                            L"   the arrow or ENTER on the sign-in screen.\n\n",
+                            L"\n - Açık: USB anahtar takılıyken kilit ekranını kaldırınca, ya da anahtarı takınca\n"
+                            L"   Windows kendiliğinden açılır.\n"
+                            L" - Kapalı: USB anahtar yine parolasız açar, ama giriş ekranında oka ya da ENTER'a\n"
+                            L"   basmanız gerekir.\n\n"));
+        if (!AskYesNo(fOn ? Tx(L"It is on now. Turn it off?", L"Şu an açık. Kapatılsın mı?")
+                          : Tx(L"It is off now. Turn it on?", L"Şu an kapalı. Açılsın mı?"), true))
+        {
+            ui::Print(Tx(L"Nothing was changed.\n", L"Hiçbir şey değişmedi.\n"));
+            return 1;
+        }
+        HRESULT hr = autosignin::Set(!fOn);
+        if (FAILED(hr))
+        {
+            ui::Print(Tx(L"ERROR: Could not save the setting (error 0x%08lX).\n", L"HATA: Ayar kaydedilemedi (hata 0x%08lX).\n"),
+                      static_cast<unsigned long>(hr));
+            return 1;
+        }
+        ui::Print(fOn ? Tx(L"DONE. Automatic sign-in is off.\n", L"TAMAM. Otomatik giriş kapalı.\n")
+                      : Tx(L"DONE. Automatic sign-in is on.\n", L"TAMAM. Otomatik giriş açık.\n"));
+        return 0;
+    }
+
     bool ParseLanguage(PCWSTR psz, _Out_ lang::Setting* pSetting)
     {
         if (_wcsicmp(psz, L"auto") == 0) { *pSetting = lang::Setting::Auto;    return true; }
@@ -931,6 +962,18 @@ int wmain(int argc, wchar_t** argv)
         return 0;
     }
 
+    if (argc == 3 && _wcsicmp(argv[1], L"--auto-sign-in") == 0 &&
+        (_wcsicmp(argv[2], L"on") == 0 || _wcsicmp(argv[2], L"off") == 0))
+    {
+        HRESULT hr = IsElevated() ? autosignin::Set(_wcsicmp(argv[2], L"on") == 0) : E_ACCESSDENIED;
+        if (FAILED(hr))
+        {
+            ui::Print(L"ERROR: Could not save the setting (0x%08lX).\n", static_cast<unsigned long>(hr));
+            return 1;
+        }
+        return 0;
+    }
+
     bool fSplash = ui::Splash();
     if (fSplash)
     {
@@ -957,7 +1000,9 @@ int wmain(int argc, wchar_t** argv)
 
     ui::Option(1, Tx(L"Make a USB key (or replace one)", L"USB anahtar oluştur (ya da yenile)"));
     ui::Option(2, Tx(L"Turn off USB key sign-in for a user", L"Bir kullanıcının USB anahtarla girişini kapat"));
-    ui::Option(3, L"Language / Dil");
+    ui::Option(3, autosignin::IsOn() ? Tx(L"Automatic sign-in: on", L"Otomatik giriş: açık")
+                                     : Tx(L"Automatic sign-in: off", L"Otomatik giriş: kapalı"));
+    ui::Option(4, L"Language / Dil");
     ui::Print(Tx(L"\nChoice: ", L"\nSeçim: "));
 
     WCHAR szChoice[8];
@@ -973,6 +1018,10 @@ int wmain(int argc, wchar_t** argv)
             rc = Remove();
         }
         else if (szChoice[0] == L'3')
+        {
+            rc = ChangeAutoSignIn();
+        }
+        else if (szChoice[0] == L'4')
         {
             rc = ChangeLanguage();
         }

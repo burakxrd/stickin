@@ -1,6 +1,6 @@
 // Tests for src/shared: account type detection, key file format, the
 // encrypted LSA record (bound to the stick serial and the user's SID) and
-// the language setting.
+// the language and automatic sign-in settings.
 //
 // Runs on a Windows machine as administrator (CI runners are). It creates a
 // temporary local user and LSA record and removes them at the end. Folders
@@ -18,6 +18,7 @@
 #include <wchar.h>
 #include <strsafe.h>
 
+#include "../src/shared/AutoSignIn.h"
 #include "../src/shared/DriveKind.h"
 #include "../src/shared/InsertGate.h"
 #include "../src/shared/Lang.h"
@@ -150,6 +151,28 @@ namespace
         CheckHr(lang::SetSetting(lang::Setting::Auto), S_OK, L"language: Auto twice is fine");
 
         lang::SetSetting(before);
+    }
+
+    // Automatic sign-in is on unless the value is 0. Leaves the setting as it was.
+    void TestAutoSignIn()
+    {
+        bool fBefore = autosignin::IsOn();
+        DWORD dw = 0;
+        DWORD cb = sizeof(dw);
+        bool fHadValue = RegGetValueW(HKEY_LOCAL_MACHINE, autosignin::kKey, autosignin::kValue,
+                                      RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY, nullptr, &dw, &cb) == ERROR_SUCCESS;
+
+        CheckHr(autosignin::Set(false), S_OK, L"auto sign-in: turn off");
+        Check(!autosignin::IsOn(), L"auto sign-in: off is read back");
+        CheckHr(autosignin::Set(true), S_OK, L"auto sign-in: turn on");
+        Check(autosignin::IsOn(), L"auto sign-in: on is read back");
+        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, autosignin::kKey, autosignin::kValue);
+        Check(autosignin::IsOn(), L"auto sign-in: on when never set");
+
+        if (fHadValue)
+        {
+            autosignin::Set(fBefore);
+        }
     }
 
     constexpr wchar_t kTestUser[] = L"ucp_test_user";
@@ -542,6 +565,7 @@ int wmain()
     TestRetryGate();
     TestInsertGate();
     TestLanguage();
+    TestAutoSignIn();
     TestAccountKinds(szSid);
     TestKeyFile(szBase, szSid);
     TestRecord(szBase, szSid);

@@ -16,6 +16,8 @@
 //   Windows announces sticks again on wake and may mount them late at
 //   start-up, with nobody at the machine (see InsertGate.h). Such a stick
 //   waits for the curtain like one that was already there.
+// * Automatic sign-in turned off (AutoSignIn.h): neither of the two above
+//   signs in. The tile is selected and waits for its button or Enter.
 // * No key / wrong key / blocked key: the tile stays and its status line
 //   says why; the normal password tile is still available.
 
@@ -26,6 +28,7 @@
 #include "StickInCredential.h"
 #include "guid.h"
 #include "Trace.h"
+#include "../shared/AutoSignIn.h"
 #include "../shared/InsertGate.h"
 
 #pragma comment(lib, "cfgmgr32.lib")
@@ -476,9 +479,10 @@ HRESULT CStickInProvider::GetCredentialCount(
 
     *pdwCount = _cCredentials;
     *pdwDefault = dwDefault;
-    *pbAutoLogonWithDefault = ((fJustInserted || fRequested) && fCanAutoLogon) ? TRUE : FALSE;
-    Trace(L"P GetCredentialCount count=%lu default=%lu autologon=%d justInserted=%d requested=%d",
-          *pdwCount, *pdwDefault, *pbAutoLogonWithDefault, fJustInserted ? 1 : 0, fRequested ? 1 : 0);
+    bool fAutoOn = autosignin::IsOn();
+    *pbAutoLogonWithDefault = ((fJustInserted || fRequested) && fCanAutoLogon && fAutoOn) ? TRUE : FALSE;
+    Trace(L"P GetCredentialCount count=%lu default=%lu autologon=%d justInserted=%d requested=%d setting=%d",
+          *pdwCount, *pdwDefault, *pbAutoLogonWithDefault, fJustInserted ? 1 : 0, fRequested ? 1 : 0, fAutoOn ? 1 : 0);
     return S_OK;
 }
 

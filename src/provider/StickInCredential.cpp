@@ -13,6 +13,7 @@
 #include <unknwn.h>
 #include <sddl.h>
 #include "StickInCredential.h"
+#include "../shared/AutoSignIn.h"
 #include "../shared/EventLog.h"
 #include "../shared/Lang.h"
 #include "guid.h"
@@ -40,7 +41,10 @@ namespace
         switch (hrKey)
         {
         case S_OK:
-            return Tx(L"USB key ready.", L"USB anahtar hazır.");
+            return autosignin::IsOn()
+                ? Tx(L"USB key ready.", L"USB anahtar hazır.")
+                : Tx(L"USB key ready. Press the arrow or ENTER to sign in.",
+                     L"USB anahtar hazır. Girmek için oka ya da ENTER'a basın.");
         case usbkey::E_USBKEY_NO_DEVICE:
             return Tx(L"No USB key found. Plug it in, or use your PIN or password under \"Sign-in options\".",
                       L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.");
@@ -417,7 +421,8 @@ HRESULT CStickInCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
                        (dwInput - _dwAdviseTick) >= kLockKeysSettleMs &&
                        (dwInput - _dwAdviseTick) < 0x80000000 &&
                        (GetTickCount() - dwInput) < kCurtainInputWindowMs;
-    if (fCanAutoLogon && fUserLifted && _pAutoLogonSink)
+    // With automatic sign-in off, the tile waits for its button.
+    if (fCanAutoLogon && fUserLifted && _pAutoLogonSink && autosignin::IsOn())
     {
         _pAutoLogonSink->RequestAutoLogon();
     }

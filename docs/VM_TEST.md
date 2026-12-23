@@ -57,6 +57,14 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
 4. **[VM]** Kilitleyip açtıktan sonra Ayarlar'dan kaldır: tile gider, yeniden başlatınca `System32`'de
    `StickIn.dll*` kalmaz.
 
+## Otomatik giriş ayarı
+
+**[VM]** `StickInKey.exe` → `[3]` ile kapat, USB anahtar takılıyken Win+L:
+
+1. Perdeyi kaldır: giriş yapılmaz, tile "USB anahtar hazır. Girmek için oka ya da ENTER'a basın." der. Enter girer.
+2. USB'yi çıkar, kilitle, perdeyi kaldır, 20 saniye bekle, USB'yi tak: tile seçilir, giriş yapılmaz. Enter girer.
+3. `[3]` ile aç: iki durumda da eskisi gibi kendiliğinden girer.
+
 ## Bölüm A: VM'de yapılabilenler
 
 ### 1. [VM] Kurtarma (README "LogonUI açılmazsa")

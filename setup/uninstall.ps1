@@ -35,7 +35,7 @@ $System32    = [Environment]::SystemDirectory
 $ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
 
 # Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
-# StickInKey.exe changes it (menu [3] or --language auto|en|tr).
+# StickInKey.exe changes it (menu [4] or --language auto|en|tr).
 $Lang = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\StickIn' -Name Language -ErrorAction SilentlyContinue).Language
 $Turkish = if ($Lang -eq 'tr') { $true } elseif ($Lang -eq 'en') { $false } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'tr' }
 function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } else { $English } }

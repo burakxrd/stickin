@@ -145,10 +145,18 @@ Güvenlik:
   CI iki dili de kontrol eder. Kurulum logu kaydeder (1 MB, eskiler silinir); kaldırma logu temizleyip kaydını siler
   (boş `StickIn.evtx` yeniden başlatmaya kadar kalabilir).
 
+## Otomatik giriş
+
+Varsayılan olarak açıktır: USB anahtar takılıyken perde kaldırılınca, ya da ekran açıkken USB takılınca giriş
+kendiliğinden yapılır. Kapatmak için `StickInKey.exe` → `[3] Otomatik giriş`, ya da yönetici olarak
+`StickInKey.exe --auto-sign-in on|off`. Kapalıyken USB anahtar yine parolasız açar, ama giriş ekranında oka ya da
+Enter'a basmak gerekir. Bilgisayarın tüm kullanıcıları için geçerlidir; `HKLM\SOFTWARE\StickIn\AutoSignIn` değerinde
+durur (0 = kapalı).
+
 ## Dil
 
 Kilit ekranı, `StickInKey.exe` ve kurulum Türkçe veya İngilizce. Varsayılan Windows dilidir (Türkçe ise Türkçe, değilse
-İngilizce). Değiştirmek için `StickInKey.exe` → `[3] Language / Dil`, ya da yönetici olarak
+İngilizce). Değiştirmek için `StickInKey.exe` → `[4] Language / Dil`, ya da yönetici olarak
 `StickInKey.exe --language tr|en|auto`. Ayar `HKLM\SOFTWARE\StickIn\Language` değerinde durur; kilit ekranı bir sonraki
 kilitlemede kullanır.
 

@@ -31,6 +31,10 @@ plus a small tool, `StickInKey.exe`, that makes the key.
 | No stick | The tile says no USB key was found. Use your password or PIN. |
 | A copy, an old key or someone else's stick | The tile says why, and nothing is tried. |
 
+To make StickIn wait for you, turn automatic sign-in off: Start menu → **StickIn key tool** → `3` (or
+`StickInKey.exe --auto-sign-in off` as administrator). The stick then still signs you in without a password,
+but only after you press the arrow or Enter on the sign-in screen. The setting covers every user of the PC.
+
 ## Threat model
 
 > **What StickIn protects against**

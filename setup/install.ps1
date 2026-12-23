@@ -46,7 +46,7 @@ $SystemDrive = [IO.Path]::GetPathRoot($System32).TrimEnd('\')
 $LogSddl     = 'O:BAG:SYD:(A;;0x7;;;SY)(A;;0x7;;;BA)(A;;0x1;;;S-1-5-32-573)'
 
 # Text language: HKLM\SOFTWARE\StickIn\Language ("tr" or "en"), else the Windows language.
-# StickInKey.exe changes it (menu [3] or --language auto|en|tr).
+# StickInKey.exe changes it (menu [4] or --language auto|en|tr).
 $Lang = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\StickIn' -Name Language -ErrorAction SilentlyContinue).Language
 $Turkish = if ($Lang -eq 'tr') { $true } elseif ($Lang -eq 'en') { $false } else { (Get-UICulture).TwoLetterISOLanguageName -eq 'tr' }
 function T([string]$English, [string]$Turkish_) { if ($Turkish) { $Turkish_ } else { $English } }
@@ -344,7 +344,7 @@ try {
     Write-Step (T 'Done' 'Bitti')
     Write-Info (T 'Lock the PC (Win+L) to try it. With the key plugged in, lifting the lock screen signs you in.' 'Denemek için bilgisayarı kilitleyin (Win+L). Anahtar takılıyken kilit ekranını kaldırmak oturumu açar.')
     Write-Info (T 'Without the key, use "Sign-in options" for your PIN or password as before.' 'Anahtar yoksa eskisi gibi "Oturum açma seçenekleri"nden PIN veya parolayla girin.')
-    Write-Info (T 'Language: StickInKey.exe, option [3]. To remove: run Uninstall.cmd.' 'Dil: StickInKey.exe, [3] seçeneği. Kaldırmak için: Uninstall.cmd.')
+    Write-Info (T 'Language: StickInKey.exe, option [4]. To remove: run Uninstall.cmd.' 'Dil: StickInKey.exe, [4] seçeneği. Kaldırmak için: Uninstall.cmd.')
     exit 0
 } catch {
     Write-Host ''
