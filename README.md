@@ -22,7 +22,7 @@ reports a serial number. Your password and PIN keep working as before.
 <p align="center"><strong><a href="https://github.com/burakxrd/stickin/releases">Download for Windows</a></strong></p>
 
 <p align="center">
-  <img src="docs/media/unlock.gif" alt="The Windows sign-in screen says no USB key was found; the stick is plugged in and the desktop opens" width="880">
+  <img src="docs/media/unlock.gif" alt="A laptop at the Windows sign-in screen says no USB key was found; a USB stick slides into its port and the desktop opens" width="880">
 </p>
 
 <details>

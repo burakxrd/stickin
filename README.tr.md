@@ -22,7 +22,7 @@ yeter. Parolan ve PIN'in eskisi gibi çalışmaya devam eder.
 <p align="center"><strong><a href="https://github.com/burakxrd/stickin/releases">Windows için indir</a></strong></p>
 
 <p align="center">
-  <img src="docs/media/unlock.gif" alt="Windows giriş ekranı USB anahtar bulunamadı diyor; bellek takılınca masaüstü açılıyor" width="880">
+  <img src="docs/media/unlock.gif" alt="Giriş ekranındaki dizüstü bilgisayar USB anahtar bulunamadı diyor; USB bellek yuvasına takılınca masaüstü açılıyor" width="880">
 </p>
 
 <details>
