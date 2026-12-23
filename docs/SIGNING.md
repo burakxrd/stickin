@@ -5,8 +5,8 @@ neler yapılabileceğini ve hangisinin StickIn'e uyduğunu özetliyor. Kaynaklar
 
 ## Kısa plan
 
-1. **Beta imzasız çıkar.** README'nin Kurulum bölümü zip'in "Engellemeyi kaldır" kutusunu anlatır. Bu kutu
-   işaretlenip zip öyle açılırsa dosyalarda "internetten indirildi" işareti (Mark of the Web) kalmaz ve
+1. **Beta imzasız çıkar.** README'nin Kurulum bölümü setup.exe'nin (ve zip'in) "Engellemeyi kaldır" kutusunu
+   anlatır. Bu kutu işaretlenip dosya öyle açılırsa dosyalarda "internetten indirildi" işareti (Mark of the Web) kalmaz ve
    SmartScreen penceresi çıkmaz. SHA256SUMS.txt zaten CI'da üretiliyor.
 2. **Yayından sonra SignPath Foundation'a başvurulur** (ücretsiz, açık kaynak için). Kabul edilirse CI'daki
    `StickIn.dll`, `StickInKey.exe` ve kurulum programı imzalanır. Akıllı Uygulama Denetimi açık bilgisayarlarda da çalışmanın tek
@@ -15,6 +15,10 @@ neler yapılabileceğini ve hangisinin StickIn'e uyduğunu özetliyor. Kaynaklar
    Uyarı yoksa bu adım gerekmez.
 4. **winget sonra düşünülür.** Kurulum programı (Inno Setup) winget'in kabul ettiği bir tür; yayımlanmış bir
    sürüm ve winget manifesti gerekir.
+
+Başvuru için hazır olanlar: README'de "Code signing policy" bölümü, üç dosyada aynı ürün adı ve sürüm, yalnız
+CI'da derleme, build provenance attestation. CI her derlemeyi Microsoft Defender ile de tarar. Eksik olan:
+yayımlanmış bir sürüm ve repo sahibinin başvurusu.
 
 ## Seçeneklerin karşılaştırması
 

@@ -131,6 +131,26 @@ jobs:
           & $iscc /Qp "/DAppVersion=$($Matches[1])" "/DPackageDir=$PWD\dist" "/O$PWD\setup-out" installer\StickIn.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
 
+      # A false alarm from Microsoft Defender should show up here, not on a
+      # user's PC. Exit code 2: something was found. A scan that cannot run
+      # (no signatures on the runner) only gives a warning.
+      - name: Scan with Microsoft Defender
+        if: matrix.configuration == 'Release'
+        shell: pwsh
+        run: |
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          & $mp -SignatureUpdate | Out-Host
+          foreach ($dir in 'dist', 'setup-out') {
+            $out = & $mp -Scan -ScanType 3 -File "$PWD\$dir" -DisableRemediation | Out-String
+            $code = $LASTEXITCODE
+            Write-Host "$dir`: exit code $code`n$out"
+            if ($code -ne 0) {
+              if ($out -match 'Threat\s') { throw "Defender reports something in $dir" }
+              Write-Host "::warning::Defender could not scan $dir (exit code $code)"
+            }
+          }
+          exit 0
+
       # Installs, updates and removes StickIn on this runner for real.
       - name: Test setup program
         if: matrix.configuration == 'Release'

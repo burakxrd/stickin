@@ -26,7 +26,13 @@ AppPublisher=burakxrd
 AppPublisherURL=https://github.com/burakxrd/stickin
 AppSupportURL=https://github.com/burakxrd/stickin/issues
 VersionInfoVersion={#NumericVersion}
+; Same product name and version as StickIn.dll and StickInKey.exe (see
+; src/shared/Version.rc2); code signing services check that they match.
+VersionInfoTextVersion={#AppVersion}
 VersionInfoProductName=StickIn
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoCopyright=Copyright (c) 2026 burakxrd. MIT License.
+VersionInfoOriginalFileName=StickIn-{#AppVersion}-x64-setup.exe
 VersionInfoDescription=StickIn setup
 DefaultDirName={autopf}\StickIn
 ; Always Program Files: files there run as administrator later.

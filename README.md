@@ -114,6 +114,16 @@ In the recovery environment the Windows drive may have a letter other than `C:`.
 
 More detail (in Turkish): [README.tr.md](README.tr.md). Planned work: [TODO.md](TODO.md).
 
+## Code signing policy
+
+Releases are not signed yet. After the first release the project will apply for free code signing by the
+[SignPath Foundation](https://signpath.org). Until then, check a download with `SHA256SUMS.txt`, or confirm that
+this repository's CI built it: `gh attestation verify StickIn-vX.Y.Z-x64-setup.exe -R burakxrd/stickin`.
+
+- Author, reviewer and approver of releases: [burakxrd](https://github.com/burakxrd).
+- Release files are built only by [GitHub Actions](.github/workflows/build.yml) from a version tag.
+- Privacy: this program will not transfer any information to other networked systems.
+
 ## Reporting a security problem
 
 Please do not open a public issue. Use the repository's **Security** tab → **Report a vulnerability**.
