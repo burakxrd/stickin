@@ -103,8 +103,8 @@ ve `Install.cmd`'ye çift tıkla. Klasördeki dosyaları bilgisayardaki başka h
 - Yalnızca yerel hesaplar ve parolası olan Microsoft hesapları. Etki alanı, iş ve okul hesapları desteklenmez.
 - Henüz denenmedi: gerçek bilgisayarda uyku ve Modern Standby, farklı bellek modelleri, USB hub, kart okuyucu, USB-C
   adaptör. Modern Standby'dan sonra takılı kalan bellek kendiliğinden oturum açabilir.
-- Windows belleği giriş ekranından 20 saniyeden geç bağlarsa yeni takılmış sayılır.
-- Bozuk bir USB aygıtı giriş ekranını birkaç saniye dondurabilir.
+- Bellek, giriş ekranı geldikten 20 saniyeden geç ilk kez görünürse yeni takılmış sayılır.
+- Yanıt vermeyen bir USB sürücü giriş ekranını yaklaşık 2 saniye bekletebilir.
 - Bazı ucuz belleklerin seri numarası aynıdır. Kart okuyucuda seri numarası okuyucunun olabilir; araç seni uyarır.
 
 ## Kurtarma (giriş ekranı açılmazsa)

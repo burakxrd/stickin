@@ -1,6 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.1-beta] - 2026-12-25
+
+Fixes a case where a slow USB key could unlock the PC by itself. Everyone on 0.1.0-beta should update: run the new
+setup program over the old one, your keys keep working. Tried in a Windows 11 virtual machine, not yet on real PCs.
 
 ### Added
 
@@ -14,8 +17,9 @@
 
 ### Security
 
-- A key stick plugged in right after locking or waking, but so slow that it answered only after the 20-second wait,
-  signed in by itself with nobody at the PC. It now waits until the lock screen is lifted, however late it answers.
+- A key stick that showed up in the first 20 seconds after locking or waking, but was so slow that it answered only
+  later, signed in by itself with nobody at the PC. It now waits until the lock screen is lifted, however late it
+  answers.
 
 ## [0.1.0-beta] - 2026-12-23
 

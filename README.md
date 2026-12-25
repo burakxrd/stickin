@@ -103,8 +103,8 @@ folder and double-click `Install.cmd`. It stops if other accounts on the PC coul
 - Local accounts and Microsoft accounts with a password only. No domain, work or school accounts.
 - Not tried yet: sleep and Modern Standby on real PCs, several stick models, USB hubs, card readers, USB-C adapters. After
   Modern Standby, a stick that is still plugged in may sign in by itself.
-- If Windows mounts a stick more than 20 seconds after the sign-in screen appears, it counts as freshly plugged in.
-- A faulty USB device can freeze the sign-in screen for a few seconds.
+- If a stick first shows up more than 20 seconds after the sign-in screen appears, it counts as freshly plugged in.
+- A USB drive that does not respond can hold up the sign-in screen for about 2 seconds.
 - Some cheap sticks share a serial number. In a card reader, the serial can be the reader's; the tool warns you.
 
 ## Recovery (if the sign-in screen does not open)
