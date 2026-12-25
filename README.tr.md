@@ -127,6 +127,8 @@ StickIn parola seçeneğini gizlemez, yani normalde parolanla her zaman girebili
 <details>
 <summary>Sürüm 0.1.0-beta ise ya da komut yoksa</summary>
 
+Windows sürücüsü orada başka bir harf alabilir. `dir C:\Windows` ve `dir D:\Windows` ile bak, ilk komuta doğru harfi yaz.
+
 ```bat
 reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE
 reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f

@@ -128,6 +128,9 @@ crashes:
 <details>
 <summary>Version 0.1.0-beta, or the command is missing</summary>
 
+The Windows drive may have another letter there. Check with `dir C:\Windows` and `dir D:\Windows`, and put the right letter
+in the first command.
+
 ```bat
 reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE
 reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f
