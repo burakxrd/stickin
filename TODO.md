@@ -11,8 +11,9 @@ Test adımları ve sonuçları: `docs/VM_TEST.md`. Yapılanların geçmişi: `CH
 
 ## Bilinen açık konular
 
-- [ ] **N3: kilit ekranını bekleten aygıt.** Anahtar okuma ve USB sorgusu LogonUI'nin UI thread'inde ve zaman
-      aşımsız. Durumu izleyici thread'de önbelleğe al.
+- [ ] **N3: kilit ekranını bekleten aygıt.** Kodu yazıldı: sürücüler ayrı thread'lerde okunur, kilit ekranı en fazla
+      2 sn bekler (`src/shared/StickScan.h`). Kalan: VM'de yavaşlatılmış sanal bellekle ve gerçek bozuk bellekle deneme
+      (`docs/VM_TEST.md` adım 25).
 - [ ] **N4: Modern Standby.** `InsertGate` uyanmayı fark etmeyebilir. Önce Modern Standby'lı bir makinede iz
       kaydıyla ölç, sonra hangi güç bildiriminin kullanılacağına karar ver.
 - [ ] Provider, USB olmayan çıkarılabilir sürücüdeki (kart okuyucu) anahtarı kullanıyor; araç yalnızca uyarıyor.

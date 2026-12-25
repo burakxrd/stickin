@@ -30,6 +30,8 @@
 #include "Trace.h"
 #include "../shared/AutoSignIn.h"
 #include "../shared/InsertGate.h"
+#include "../shared/KeyWatch.h"
+#include "../shared/StickScan.h"
 
 #pragma comment(lib, "cfgmgr32.lib")
 
@@ -307,9 +309,10 @@ void CStickInProvider::_StopWorker()
         // Thread is gone: release LogonUI's events sink here, on LogonUI's thread.
         _pWorker->pEvents->Release();
     }
-    // else: a hung drive keeps the thread busy. It may still call the events
-    // sink once, so its reference is deliberately leaked rather than released
-    // under it. The thread exits on its own once the drive call returns.
+    // else: the thread is busy, most likely in a call to LogonUI (a hung drive
+    // does not hold it, see StickScan.h). It may still call the events sink
+    // once, so its reference is deliberately leaked rather than released
+    // under it.
     // pEvents is left set: the thread may read it at any point.
     _ReleaseShared(_pWorker);
     _pWorker = nullptr;
@@ -346,7 +349,13 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
     GateClocks clocks = ReadGateClocks(pfnQueryInterruptTime);
     gate.Start(clocks.awakeMs, clocks.runningMs);
 
-    DWORD dwWasMask = usbkey::KeyDriveMask();
+    // The scan gives up on a drive that hangs and stops at once on hStop.
+    usbkey::StickScan scan;
+    usbkey::KeyWatch watch;
+    usbkey::FindKeyDrives(pShared->hStop, &scan);
+    watch.Update(scan.dwKeys, scan.dwUnknown, false);
+    DWORD dwLoggedUnknown = scan.dwUnknown;
+    Trace(L"W start key drives 0x%lx, not responding 0x%lx", scan.dwKeys, scan.dwUnknown);
     DWORD dwBurstStart = 0;
     bool fBurst = false;
     HANDLE rgh[] = { pShared->hStop, pShared->hWake, pShared->hDevice };
@@ -384,16 +393,33 @@ DWORD WINAPI CStickInProvider::_ThreadProc(LPVOID lpParameter)
         }
         // Watch the set of key sticks, not just "any": a second stick
         // (e.g. the original next to a copy) must count as an insertion.
-        DWORD dwMask = usbkey::KeyDriveMask();
-        if (dwMask != dwWasMask)
+        usbkey::FindKeyDrives(pShared->hStop, &scan);
+        if (scan.fCancelled)
         {
-            DWORD dwAdded = dwMask & ~dwWasMask;
-            bool fAdded = dwAdded != 0;
-            bool fPluggedIn = fAdded && gate.IsOpen(AwakeMs());
-            dwWasMask = dwMask;
-            Trace(L"W key drives 0x%lx %s", dwMask,
-                  fPluggedIn ? L"(added)" : fAdded ? L"(added after start-up or wake: waits for the curtain)" : L"(removed)");
-            InterlockedExchange(&pShared->dwInsertedMask, fPluggedIn ? static_cast<LONG>(dwAdded) : 0);
+            break;
+        }
+        // The scan can take a while: notice a sleep that began during it.
+        clocks = ReadGateClocks(pfnQueryInterruptTime);
+        if (gate.Tick(clocks.awakeMs, clocks.runningMs))
+        {
+            Trace(L"W woke from sleep during a scan: new sticks wait for the curtain");
+        }
+        if (scan.dwUnknown != dwLoggedUnknown)
+        {
+            dwLoggedUnknown = scan.dwUnknown;
+            Trace(L"W drives not responding 0x%lx", scan.dwUnknown);
+        }
+        const usbkey::KeyWatch::Change change = watch.Update(scan.dwKeys, scan.dwUnknown, gate.IsOpen(clocks.awakeMs));
+        if (change.fRefresh)
+        {
+            Trace(L"W key drives 0x%lx %s", watch.Keys(),
+                  change.dwInserted ? L"(added)"
+                  : change.dwAdded  ? L"(added after start-up or wake: waits for the curtain)"
+                  : change.fKeysChanged ? L"(removed)" : L"(responding again)");
+            if (change.fKeysChanged)
+            {
+                InterlockedExchange(&pShared->dwInsertedMask, static_cast<LONG>(change.dwInserted));
+            }
             if (WaitForSingleObject(pShared->hStop, 0) == WAIT_TIMEOUT)
             {
                 pEvents->CredentialsChanged(pShared->upAdviseContext);

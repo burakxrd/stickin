@@ -245,11 +245,14 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
   ve onay sorusu çıkar; "Hayır" denirse anahtar yazılmaz. Bazı dahili okuyucular içeriden USB'ye bağlıdır; o zaman uyarı çıkmaz, sonucu yaz.
 - Trace'te: kart okuyucu dahili ve USB değilse provider yine dener (davranış değişmedi).
 
-### 25. [DONANIM] G/Ç'de bekleten aygıt (N3, yalnızca gözlem)
+### 25. [VM/DONANIM] G/Ç'de bekleten aygıt (N3)
 
-- Ön koşul: yavaş ya da bozuk bir bellek varsa. Yoksa atla.
-- Yap: Win+L, bozuk belleği tak, kilit ekranında tıklamayı ve klavyeyi dene.
-- Beklenen (öğrenilecek): kilit ekranı donuyor mu, kaç saniye? Trace'teki satır aralıkları.
+- Ön koşul: VM'de anahtarlı A belleği takılı, sonra `virsh qemu-monitor-command` ile G/Ç'si durdurulmuş ya da çok
+  yavaşlatılmış. Donanımda yavaş ya da bozuk bir bellek.
+- Yap: Win+L, kilit ekranında parola kutusunu ve klavyeyi dene. B belleğini tak. Sonra A'nın G/Ç'sini aç, dokunma.
+- Beklenen: ekran bir kez en fazla ~2 sn bekler. B ile giriş çalışır. A yeniden yanıt verince kendiliğinden giriş
+  **olmaz**, tile "hazır" der.
+- Trace'te: `W drives not responding 0x...`, A dönünce `W key drives 0x... (responding again)`, `autologon=0`.
 
 ### 26. [VM] Geri yükleme noktası sıklık ayarı
 

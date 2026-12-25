@@ -48,6 +48,11 @@ namespace
         case usbkey::E_USBKEY_NO_DEVICE:
             return Tx(L"No USB key found. Plug it in, or use your PIN or password under \"Sign-in options\".",
                       L"USB anahtar algılanmadı. Anahtarı takın veya \"Oturum açma seçenekleri\"nden PIN veya parolayla girin.");
+        case usbkey::E_USBKEY_NOT_RESPONDING:
+            return Tx(L"A USB drive is not responding. Unplug it and plug it in again, or use your PIN or password under "
+                      L"\"Sign-in options\".",
+                      L"Bir USB sürücü yanıt vermiyor. Çıkarıp yeniden takın veya \"Oturum açma seçenekleri\"nden PIN veya "
+                      L"parolayla girin.");
         case usbkey::E_USBKEY_BAD_FILE:
             return Tx(L"The key file on the USB stick is damaged. Create it again with StickInKey.",
                       L"USB'deki anahtar dosyası bozuk. StickInKey ile yeniden oluşturun.");
@@ -354,7 +359,8 @@ void CStickInCredential::_SetLogName()
 // plugged in is logged once, not on every status refresh.
 void CStickInCredential::_LogKeyState(HRESULT hrKey)
 {
-    if (hrKey == _hrLoggedKey)
+    // A drive that does not answer says nothing new about the key.
+    if (hrKey == _hrLoggedKey || hrKey == usbkey::E_USBKEY_NOT_RESPONDING)
     {
         return;
     }

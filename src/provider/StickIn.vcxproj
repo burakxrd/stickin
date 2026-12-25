@@ -23,6 +23,8 @@
     <ClInclude Include="..\shared\DriveKind.h" />
     <ClInclude Include="..\shared\InsertGate.h" />
     <ClInclude Include="..\shared\RetryGate.h" />
+    <ClInclude Include="..\shared\KeyWatch.h" />
+    <ClInclude Include="..\shared\StickScan.h" />
     <ClInclude Include="..\shared\AutoSignIn.h" />
     <ClInclude Include="..\shared\Lang.h" />
     <ClInclude Include="..\shared\EventLog.h" />
@@ -36,6 +38,7 @@
     <ClCompile Include="Trace.cpp" />
     <ClCompile Include="helpers.cpp" />
     <ClCompile Include="..\shared\UsbKey.cpp" />
+    <ClCompile Include="..\shared\StickScan.cpp" />
     <ClCompile Include="..\shared\Lang.cpp" />
     <ClCompile Include="..\shared\EventLog.cpp" />
   </ItemGroup>

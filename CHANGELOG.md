@@ -7,6 +7,11 @@
 - Recovery command: if the sign-in screen does not open, `C:\Windows\stickin-off` in the recovery Command Prompt
   turns StickIn off. No registry commands to type.
 
+### Fixed
+
+- A broken or very slow USB drive no longer freezes the sign-in screen: it waits at most 2 seconds for the drives,
+  then says that a drive is not responding. Other sticks keep working meanwhile.
+
 ## [0.1.0-beta] - 2026-12-23
 
 First public beta. Tried in Windows 10 22H2 and Windows 11 virtual machines only, not yet on real PCs.

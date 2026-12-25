@@ -21,8 +21,10 @@
 #include "../src/shared/AutoSignIn.h"
 #include "../src/shared/DriveKind.h"
 #include "../src/shared/InsertGate.h"
+#include "../src/shared/KeyWatch.h"
 #include "../src/shared/Lang.h"
 #include "../src/shared/RetryGate.h"
+#include "../src/shared/StickScan.h"
 #include "../src/shared/UsbKey.h"
 
 #pragma comment(lib, "netapi32.lib")
@@ -129,6 +131,124 @@ namespace
         Check(gate2.Tick(31000, 31000 + 47000), L"insert gate: a short hibernation is noticed");
         Check(!gate2.Tick(60000, 60000 + 47000 + 1200), L"insert gate: a 1.2 s step is not a sleep");
         Check(gate2.IsOpen(31000 + InsertGate::kGraceMs), L"insert gate: open again after the grace");
+    }
+
+    // What the watcher makes of drives that answer late or not at all.
+    void TestKeyWatch()
+    {
+        using usbkey::KeyWatch;
+        const unsigned long E = 1u << 4, F = 1u << 5;
+
+        KeyWatch w;
+        w.Update(E, 0, false);
+        KeyWatch::Change c = w.Update(E, 0, true);
+        Check(!c.fRefresh && !c.dwInserted, L"key watch: a stick that was there at the start is not plugged in");
+        c = w.Update(E | F, 0, true);
+        Check(c.fKeysChanged && c.dwInserted == F, L"key watch: a second stick is plugged in");
+        c = w.Update(E, 0, true);
+        Check(c.fKeysChanged && !c.dwAdded, L"key watch: a stick is pulled out");
+        c = w.Update(E | F, 0, false);
+        Check(c.dwAdded == F && !c.dwInserted, L"key watch: gate closed, a new stick waits for the curtain");
+
+        // A stick that does not answer for a moment must not sign in when it is back.
+        KeyWatch slow;
+        slow.Update(E, 0, false);
+        c = slow.Update(0, E, true);
+        Check(!c.fRefresh && slow.Keys() == E, L"key watch: a silent drive is not a pulled stick");
+        c = slow.Update(E, 0, true);
+        Check(c.fRefresh && !c.fKeysChanged && !c.dwInserted, L"key watch: back again: refresh the tiles, no sign-in");
+        slow.Update(0, E, true);
+        c = slow.Update(0, 0, true);
+        Check(c.fKeysChanged && slow.Keys() == 0, L"key watch: silent, then pulled out");
+        c = slow.Update(E, 0, true);
+        Check(c.dwInserted == E, L"key watch: and plugged in again");
+
+        // Silent since start-up or wake, answers long after the gate opened.
+        KeyWatch late;
+        late.Update(0, E, false);
+        late.Update(0, E, true);
+        c = late.Update(E, 0, true);
+        Check(c.dwAdded == E && !c.dwInserted, L"key watch: silent since the gate was closed: waits for the curtain");
+
+        // Plugged in with the gate open, slow to answer: still a plug-in.
+        KeyWatch fresh;
+        fresh.Update(0, 0, false);
+        fresh.Update(0, E, true);
+        c = fresh.Update(E, 0, true);
+        Check(c.dwInserted == E, L"key watch: a slow new stick is plugged in");
+
+        // The same, but the PC slept while the drive was silent.
+        KeyWatch slept;
+        slept.Update(0, 0, false);
+        slept.Update(0, E, true);
+        slept.Update(0, E, false);
+        c = slept.Update(E, 0, true);
+        Check(!c.dwInserted, L"key watch: slept while the drive was silent: waits for the curtain");
+    }
+
+    // Stands in for the drives: E holds a key, H hangs until g_hRelease.
+    HANDLE g_hRelease = nullptr;
+    volatile LONG g_cHung = 0;
+
+    void FakeDrive(WCHAR chLetter, bool fReadKey, usbkey::StickRead* pRead)
+    {
+        if (chLetter == L'H')
+        {
+            InterlockedIncrement(&g_cHung);
+            WaitForSingleObject(g_hRelease, 60000);
+        }
+        pRead->fHasKeyFile = chLetter == L'E' || chLetter == L'H';
+        pRead->drive.szRoot[0] = chLetter;
+        if (fReadKey)
+        {
+            pRead->hrKey = S_OK;
+        }
+    }
+
+    // One hung drive: the wait is limited, the other drives still answer.
+    void TestStickScan()
+    {
+        const DWORD D = 1u << 3, E = 1u << 4, H = 1u << 7;
+        g_hRelease = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        HANDLE hCancel = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        usbkey::StickScan scan;
+
+        usbkey::ScanDrives(D | E, FakeDrive, true, 5000, nullptr, &scan);
+        Check(scan.dwKeys == E && scan.dwUnknown == 0 && scan.cSticks == 1 && scan.sticks[0].hrKey == S_OK,
+              L"scan: healthy drives are read");
+        usbkey::ScanDrives(E, FakeDrive, false, 5000, nullptr, &scan);
+        Check(scan.dwKeys == E && scan.sticks[0].hrKey == E_PENDING, L"scan: the key is read only when asked for");
+
+        // Cancelled: returns at once and does not hold it against the drive.
+        SetEvent(hCancel);
+        ULONGLONG t = GetTickCount64();
+        usbkey::ScanDrives(H, FakeDrive, true, 30000, hCancel, &scan);
+        Check(scan.fCancelled && GetTickCount64() - t < 5000, L"scan: cancel ends the wait");
+
+        t = GetTickCount64();
+        usbkey::ScanDrives(D | E | H, FakeDrive, true, 300, nullptr, &scan);
+        ULONGLONG took = GetTickCount64() - t;
+        Check(took >= 250 && took < 5000, L"scan: a hung drive holds the caller only for the limit");
+        Check(scan.dwKeys == E && scan.dwUnknown == H, L"scan: the other stick is read, the hung drive is reported");
+        const LONG cHung = g_cHung;
+
+        t = GetTickCount64();
+        usbkey::ScanDrives(E | H, FakeDrive, true, 30000, nullptr, &scan);
+        Check(GetTickCount64() - t < 10000 && scan.dwKeys == E && scan.dwUnknown == H,
+              L"scan: the next scan does not wait for it again");
+        Check(g_cHung == cHung, L"scan: and starts no second thread for it");
+
+        SetEvent(g_hRelease);
+        bool fBack = false;
+        for (int i = 0; i < 100 && !fBack; i++)
+        {
+            usbkey::ScanDrives(H, FakeDrive, true, 5000, nullptr, &scan);
+            fBack = scan.dwKeys == H && scan.dwUnknown == 0;
+            Sleep(fBack ? 0 : 50);
+        }
+        Check(fBack, L"scan: a drive that answers again is read again");
+        CloseHandle(hCancel);
+        // g_hRelease stays open: a fake drive's thread may still be leaving it.
     }
 
     // The language setting round-trips and wins over the Windows language.
@@ -564,6 +684,8 @@ int wmain()
     TestDriveKind();
     TestRetryGate();
     TestInsertGate();
+    TestKeyWatch();
+    TestStickScan();
     TestLanguage();
     TestAutoSignIn();
     TestAccountKinds(szSid);
