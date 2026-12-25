@@ -40,6 +40,7 @@ namespace usbkey
     constexpr HRESULT E_USBKEY_MISMATCH       = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0206); // record does not open: other stick / copy / replaced key
     constexpr HRESULT E_USBKEY_BLOCKED        = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0207); // record failed a logon before
     constexpr HRESULT E_USBKEY_UNSUPPORTED_ACCOUNT = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0208); // not a plain local account
+    constexpr HRESULT E_USBKEY_NOT_RESPONDING = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0209); // a drive did not answer in time, no other key fits
 
     // Only plain local accounts are supported. Accounts linked to a Microsoft
     // account, domain and Entra ID (Azure AD) accounts are refused, because
@@ -75,11 +76,14 @@ namespace usbkey
     // Reads the storage device's hardware serial number for a drive root.
     HRESULT GetDriveSerial(_In_ PCWSTR pszRoot, _Out_writes_(cchSerial) PWSTR pszSerial, DWORD cchSerial);
 
-    // Finds USB drives holding a key file, at most cMax. Returns the count.
-    DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax);
+    // How long the sign-in screen waits for the drives. LogonUI's own thread
+    // waits this long, so the whole screen stands still meanwhile.
+    constexpr DWORD kSignInTimeoutMs = 2000;
 
-    // Bit n set if drive letter 'A'+n is a USB drive holding a key file.
-    DWORD KeyDriveMask();
+    // Finds the USB drives holding a key file, without reading the key.
+    // Waits at most kSignInTimeoutMs, or until hCancel is set (StickScan.h).
+    struct StickScan;
+    void FindKeyDrives(_In_opt_ HANDLE hCancel, _Inout_ StickScan* pScan);
 
     HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey);
 
@@ -109,6 +113,7 @@ namespace usbkey
     // plugged in) and opens the record.
     // On success *ppszPassword is CoTaskMemAlloc'd; wipe it with
     // FreePassword. pRecordId (optional) receives the record id, for Block.
+    // Waits at most kSignInTimeoutMs for the drives.
     HRESULT UnlockPassword(_In_ PCWSTR pszSid,
                            _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
                            _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId);
@@ -120,7 +125,8 @@ namespace usbkey
                                _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
                                _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId);
 
-    // Same checks as UnlockPassword without keeping the password.
+    // Same checks as UnlockPassword without keeping the password. For the key
+    // tool: gives a slow stick more time.
     HRESULT CheckKey(_In_ PCWSTR pszSid);
 
     // Same checks as UnlockPasswordFrom without keeping the password: S_OK

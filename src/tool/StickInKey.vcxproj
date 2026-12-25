@@ -86,6 +86,7 @@
   <ItemGroup>
     <ClCompile Include="StickInKey.cpp" />
     <ClCompile Include="..\shared\UsbKey.cpp" />
+    <ClCompile Include="..\shared\StickScan.cpp" />
     <ClCompile Include="..\shared\Lang.cpp" />
     <ClCompile Include="..\shared\EventLog.cpp" />
   </ItemGroup>
@@ -93,6 +94,7 @@
     <ClInclude Include="Ui.h" />
     <ClInclude Include="..\shared\UsbKey.h" />
     <ClInclude Include="..\shared\DriveKind.h" />
+    <ClInclude Include="..\shared\StickScan.h" />
     <ClInclude Include="..\shared\AutoSignIn.h" />
     <ClInclude Include="..\shared\Lang.h" />
     <ClInclude Include="..\shared\EventLog.h" />

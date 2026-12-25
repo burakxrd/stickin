@@ -2,6 +2,7 @@
 
 #include "UsbKey.h"
 #include "DriveKind.h"
+#include "StickScan.h"
 
 #include <winioctl.h>
 #include <bcrypt.h>
@@ -558,51 +559,55 @@ HRESULT GetDriveSerial(_In_ PCWSTR pszRoot, _Out_writes_(cchSerial) PWSTR pszSer
     return hr;
 }
 
-DWORD FindKeyDrives(_Out_writes_(cMax) UsbDrive* pDrives, DWORD cMax)
+namespace
 {
-    ErrorModeScope errorMode;
-    DWORD cFound = 0;
-    DWORD mask = GetLogicalDrives();
-    for (int i = 0; i < 26 && cFound < cMax; i++)
+    // Reads one drive for ScanDrives, on a thread of its own.
+    void ReadDrive(WCHAR chLetter, bool fReadKey, _Inout_ StickRead* pRead)
     {
-        if (!(mask & (1u << i)))
-        {
-            continue;
-        }
-        WCHAR szRoot[4] = { static_cast<WCHAR>(L'A' + i), L':', L'\\', L'\0' };
+        ErrorModeScope errorMode;
+        const WCHAR szRoot[4] = { chLetter, L':', L'\\', L'\0' };
         UINT type = GetDriveTypeW(szRoot);
         if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED)
         {
-            continue;
+            return;
         }
         // Cheap file check first; only then ask the device.
         if (!KeyFileExists(szRoot))
         {
-            continue;
+            return;
         }
-        WCHAR szSerial[kMaxSerialChars];
-        bool fNotUsb;
-        if (IsUsbDrive(szRoot, szSerial, ARRAYSIZE(szSerial), &fNotUsb))
+        UsbDrive& d = pRead->drive;
+        if (!IsUsbDrive(szRoot, d.szSerial, ARRAYSIZE(d.szSerial), &d.fNotUsb))
         {
-            UsbDrive& d = pDrives[cFound++];
-            StringCchCopyW(d.szRoot, ARRAYSIZE(d.szRoot), szRoot);
-            StringCchCopyW(d.szSerial, ARRAYSIZE(d.szSerial), szSerial);
-            d.fNotUsb = fNotUsb;
+            return;
         }
+        StringCchCopyW(d.szRoot, ARRAYSIZE(d.szRoot), szRoot);
+        if (fReadKey)
+        {
+            pRead->hrKey = ReadKeyFile(szRoot, &pRead->key);
+        }
+        pRead->fHasKeyFile = true;
     }
-    return cFound;
+
+    // Every drive letter but the Windows volume, which is never a key stick.
+    DWORD CandidateLetters()
+    {
+        DWORD mask = GetLogicalDrives();
+        for (DWORD i = 0; i < kMaxDriveLetters; i++)
+        {
+            const WCHAR szRoot[4] = { static_cast<WCHAR>(L'A' + i), L':', L'\\', L'\0' };
+            if ((mask & (1u << i)) && IsWindowsVolume(szRoot))
+            {
+                mask &= ~(1u << i);
+            }
+        }
+        return mask;
+    }
 }
 
-DWORD KeyDriveMask()
+void FindKeyDrives(_In_opt_ HANDLE hCancel, _Inout_ StickScan* pScan)
 {
-    UsbDrive drives[26];
-    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
-    DWORD mask = 0;
-    for (DWORD i = 0; i < cDrives; i++)
-    {
-        mask |= 1u << (drives[i].szRoot[0] - L'A');
-    }
-    return mask;
+    ScanDrives(CandidateLetters(), ReadDrive, false, kSignInTimeoutMs, hCancel, pScan);
 }
 
 HRESULT ReadKeyFile(_In_ PCWSTR pszRoot, _Out_ KeyFile* pKey)
@@ -910,21 +915,37 @@ bool IsEnrolled(_In_ PCWSTR pszSid)
     return fEnrolled;
 }
 
+namespace
+{
+    constexpr DWORD kToolTimeoutMs = 15000;
+
+    HRESULT OpenRecord(_In_ PCWSTR pszSid, _In_reads_(cSticks) const StickRead* pSticks, DWORD cSticks,
+                       _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                       _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId);
+
+    // Reads the sticks on dwLetters and opens the record with them.
+    HRESULT UnlockFromLetters(_In_ PCWSTR pszSid, DWORD dwLetters, DWORD dwTimeoutMs,
+                              _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                              _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId)
+    {
+        *ppszPassword = nullptr;
+        StickScan scan;
+        ScanDrives(dwLetters, ReadDrive, true, dwTimeoutMs, nullptr, &scan);
+        HRESULT hr = OpenRecord(pszSid, scan.sticks, scan.cSticks, ppszPassword, pRecordId);
+        // The user's own stick may be the one that did not answer.
+        if (scan.dwUnknown != 0 && (hr == E_USBKEY_NO_DEVICE || hr == E_USBKEY_OTHER_USER))
+        {
+            hr = E_USBKEY_NOT_RESPONDING;
+        }
+        return hr;
+    }
+}
+
 HRESULT UnlockPassword(_In_ PCWSTR pszSid,
                        _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
                        _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId)
 {
-    *ppszPassword = nullptr;
-
-    // Room for every drive letter: a few extra sticks with key files must not
-    // push the user's own stick out of the list.
-    UsbDrive drives[26];
-    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
-    if (cDrives == 0)
-    {
-        return E_USBKEY_NO_DEVICE;
-    }
-    return UnlockPasswordFrom(pszSid, drives, cDrives, ppszPassword, pRecordId);
+    return UnlockFromLetters(pszSid, CandidateLetters(), kSignInTimeoutMs, ppszPassword, pRecordId);
 }
 
 HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
@@ -932,8 +953,25 @@ HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
                            _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
                            _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId)
 {
+    StickScan scan;
+    for (DWORD i = 0; i < cDrives && i < kMaxDriveLetters; i++)
+    {
+        StickRead& stick = scan.sticks[scan.cSticks++];
+        stick.fHasKeyFile = true;
+        stick.drive = drives[i];
+        stick.hrKey = ReadKeyFile(drives[i].szRoot, &stick.key);
+    }
+    return OpenRecord(pszSid, scan.sticks, scan.cSticks, ppszPassword, pRecordId);
+}
+
+namespace
+{
+HRESULT OpenRecord(_In_ PCWSTR pszSid, _In_reads_(cSticks) const StickRead* pSticks, DWORD cSticks,
+                   _Outptr_result_nullonfailure_ PWSTR* ppszPassword,
+                   _Out_writes_bytes_opt_(kRecordIdBytes) BYTE* pRecordId)
+{
     *ppszPassword = nullptr;
-    if (cDrives == 0)
+    if (cSticks == 0)
     {
         return E_USBKEY_NO_DEVICE;
     }
@@ -966,25 +1004,26 @@ HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
     // Several sticks may be plugged in, including copies of this user's key
     // file on other sticks. Try every stick whose key file names this user
     // and use the first one that opens the record.
-    KeyFile key;
     BYTE aesKey[kAesKeyBytes] = {};
     WCHAR szPassword[kMaxPasswordChars + 1] = {};
     HRESULT hrBest = E_USBKEY_OTHER_USER;   // reported if nothing opens
     bool fOpened = false;
-    for (DWORD i = 0; i < cDrives && !fOpened; i++)
+    for (DWORD i = 0; i < cSticks && !fOpened; i++)
     {
-        HRESULT hrTry = ReadKeyFile(drives[i].szRoot, &key);
+        const KeyFile& key = pSticks[i].key;
+        PCWSTR pszSerial = pSticks[i].drive.szSerial;
+        HRESULT hrTry = pSticks[i].hrKey;
         if (SUCCEEDED(hrTry) && CompareStringOrdinal(key.szSid, -1, pszSid, -1, TRUE) != CSTR_EQUAL)
         {
             hrTry = E_USBKEY_OTHER_USER;
         }
-        else if (SUCCEEDED(hrTry) && drives[i].szSerial[0] == L'\0')
+        else if (SUCCEEDED(hrTry) && pszSerial[0] == L'\0')
         {
             hrTry = E_USBKEY_NO_SERIAL;
         }
         if (SUCCEEDED(hrTry))
         {
-            hrTry = DeriveKey(key, drives[i].szSerial, aesKey);
+            hrTry = DeriveKey(key, pszSerial, aesKey);
         }
         if (SUCCEEDED(hrTry))
         {
@@ -992,7 +1031,6 @@ HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
                            record + kHeaderBytes, cbCt,
                            reinterpret_cast<BYTE*>(szPassword), record + kOffTag);
         }
-        SecureZeroMemory(&key, sizeof(key));
         SecureZeroMemory(aesKey, sizeof(aesKey));
 
         if (SUCCEEDED(hrTry))
@@ -1035,11 +1073,12 @@ HRESULT UnlockPasswordFrom(_In_ PCWSTR pszSid,
     SecureZeroMemory(szPassword, sizeof(szPassword));
     return hr;
 }
+}
 
 HRESULT CheckKey(_In_ PCWSTR pszSid)
 {
     PWSTR pszPassword = nullptr;
-    HRESULT hr = UnlockPassword(pszSid, &pszPassword, nullptr);
+    HRESULT hr = UnlockFromLetters(pszSid, CandidateLetters(), kToolTimeoutMs, &pszPassword, nullptr);
     FreePassword(pszPassword);
     return hr;
 }
@@ -1054,18 +1093,10 @@ HRESULT CheckKeyFrom(_In_ PCWSTR pszSid, _In_reads_(cDrives) const UsbDrive* pDr
 
 HRESULT CheckKeyOnDrives(_In_ PCWSTR pszSid, DWORD dwDriveMask)
 {
-    UsbDrive drives[26];
-    DWORD cDrives = FindKeyDrives(drives, ARRAYSIZE(drives));
-    DWORD cKept = 0;
-    for (DWORD i = 0; i < cDrives; i++)
-    {
-        WCHAR c = drives[i].szRoot[0];
-        if (c >= L'A' && c <= L'Z' && (dwDriveMask & (1u << (c - L'A'))))
-        {
-            drives[cKept++] = drives[i];
-        }
-    }
-    return cKept ? CheckKeyFrom(pszSid, drives, cKept) : E_USBKEY_NO_DEVICE;
+    PWSTR pszPassword = nullptr;
+    HRESULT hr = UnlockFromLetters(pszSid, CandidateLetters() & dwDriveMask, kSignInTimeoutMs, &pszPassword, nullptr);
+    FreePassword(pszPassword);
+    return hr;
 }
 
 void FreePassword(_In_opt_ PWSTR pszPassword)
