@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Recovery command: if the sign-in screen does not open, `C:\Windows\stickin-off` in the recovery Command Prompt
+  turns StickIn off. No registry commands to type.
+
 ## [0.1.0-beta] - 2026-12-23
 
 First public beta. Tried in Windows 10 22H2 and Windows 11 virtual machines only, not yet on real PCs.

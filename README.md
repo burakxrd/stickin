@@ -119,24 +119,26 @@ crashes:
 3. If that does not help, open **Command Prompt** there and type:
 
    ```bat
-   reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE
-   reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f
-   reg unload HKLM\OFF
-   wpeutil reboot
+   C:\Windows\stickin-off
    ```
 
-   The Windows drive may have another letter there; check with `dir D:\Windows`. With BitLocker, Windows asks for the
-   recovery key first.
+   It turns StickIn off and restarts the PC. If Windows cannot find it, try `D:\Windows\stickin-off`: the drive may have
+   another letter there. With BitLocker, Windows asks for the recovery key first.
 
-## Code signing policy
+<details>
+<summary>Version 0.1.0-beta, or the command is missing</summary>
 
-Releases are not signed yet; the project will apply for free code signing by the [SignPath Foundation](https://signpath.org).
-Until then, `gh attestation verify StickIn-vX.Y.Z-x64-setup.exe -R burakxrd/stickin` confirms that this repository's CI built
-the file.
+The Windows drive may have another letter there. Check with `dir C:\Windows` and `dir D:\Windows`, and put the right letter
+in the first command.
 
-- Author, reviewer and approver of releases: [burakxrd](https://github.com/burakxrd).
-- Release files are built only by [GitHub Actions](.github/workflows/build.yml) from a version tag.
-- Privacy: this program will not transfer any information to other networked systems.
+```bat
+reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE
+reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f
+reg unload HKLM\OFF
+wpeutil reboot
+```
+
+</details>
 
 ## More
 

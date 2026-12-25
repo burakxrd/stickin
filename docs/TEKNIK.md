@@ -83,6 +83,12 @@ Win+L'nin kendisi bu sayılmaz, yani perde atlanmaz.
 `C:\ProgramData\StickIn\trace.log` dosyasına yazılır (parola yazılmaz). Klasörü kurulum sadece SYSTEM ve
 Administrators erişimiyle oluşturur; klasör link ise ya da başka biri oluşturmuşsa iz kaydı yazılmaz.
 
+## Kurtarma komutu
+
+Kurulum `stickin-off.cmd` dosyasını Windows klasörüne koyar, kaldırma siler. Komut, içinde bulunduğu Windows'un kayıt
+defterinden yalnızca oturum açma seçeneğinin kaydını siler; anahtarlar ve saklanan parolalar kalır, kurulum yeniden
+çalıştırılınca StickIn geri gelir. Güvenli Mod'da yönetici olarak da çalışır. `/quiet`: soru sormaz, yeniden başlatmaz.
+
 ## Olay günlüğü
 
 Olay Görüntüleyicisi → **Uygulama ve Hizmet Günlükleri → StickIn**. Metin Olay Görüntüleyicisi'nin dilinde

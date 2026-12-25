@@ -16,9 +16,10 @@ neler yapılabileceğini ve hangisinin StickIn'e uyduğunu özetliyor. Kaynaklar
 4. **winget sonra düşünülür.** Kurulum programı (Inno Setup) winget'in kabul ettiği bir tür; yayımlanmış bir
    sürüm ve winget manifesti gerekir.
 
-Başvuru için hazır olanlar: README'de "Code signing policy" bölümü, üç dosyada aynı ürün adı ve sürüm, yalnız
+Başvuru için hazır olanlar: üç dosyada aynı ürün adı ve sürüm, yalnız
 CI'da derleme, build provenance attestation. CI her derlemeyi Microsoft Defender ile de tarar. İlk sürüm
-(v0.1.0-beta) 2026-12-23'te yayımlandı. Eksik olan: repo sahibinin başvurusu.
+(v0.1.0-beta) 2026-12-23'te yayımlandı. Eksik olan: aşağıdaki
+"Code signing policy" bölümünü README'ye koymak ve repo sahibinin başvurusu. Başvuru sonraya bırakıldı.
 
 ## Seçeneklerin karşılaştırması
 
@@ -61,6 +62,22 @@ denetimi (App Control / WDAC) kuralları.
   kurala girmemeli; kararı yine SignPath verir.
 
 Başvuru formu: https://signpath.org/apply. Başvuru, hesap ve iki aşamalı doğrulama repo sahibinin işi.
+
+## Başvururken README'ye eklenecek bölüm
+
+SignPath bu bölümü ana sayfada istiyor. Başvurana kadar README'de durmasına gerek yok.
+
+```markdown
+## Code signing policy
+
+Releases are not signed yet; the project will apply for free code signing by the [SignPath Foundation](https://signpath.org).
+Until then, `gh attestation verify StickIn-vX.Y.Z-x64-setup.exe -R burakxrd/stickin` confirms that this repository's CI built
+the file.
+
+- Author, reviewer and approver of releases: [burakxrd](https://github.com/burakxrd).
+- Release files are built only by [GitHub Actions](.github/workflows/build.yml) from a version tag.
+- Privacy: this program will not transfer any information to other networked systems.
+```
 
 ## Sonra (isteğe bağlı)
 

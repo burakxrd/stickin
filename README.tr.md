@@ -115,27 +115,28 @@ StickIn parola seçeneğini gizlemez, yani normalde parolanla her zaman girebili
    kez kes (Windows logosu çıkınca güç düğmesini basılı tut). Menü çıkmazsa bir Windows kurulum USB'sinden başlatıp
    **Bilgisayarınızı onarın** seç.
 2. **Sorun gider → Gelişmiş seçenekler → Sistem Geri Yükleme**, sonra "StickIn kurulumundan önce" noktasını seç.
-3. İşe yaramazsa aynı yerde **Komut İstemi**'ni aç ve şunları yaz:
+3. İşe yaramazsa aynı yerde **Komut İstemi**'ni aç ve şunu yaz:
 
    ```bat
-   reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE
-   reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f
-   reg unload HKLM\OFF
-   wpeutil reboot
+   C:\Windows\stickin-off
    ```
 
-   Windows sürücüsü orada başka bir harf alabilir, `dir D:\Windows` ile bak. BitLocker açıksa Windows önce kurtarma
-   anahtarını ister.
+   StickIn'i kapatır ve bilgisayarı yeniden başlatır. Windows komutu bulamazsa `D:\Windows\stickin-off` dene: sürücü orada
+   başka bir harf alabilir. BitLocker açıksa Windows önce kurtarma anahtarını ister.
 
-## Kod imzalama
+<details>
+<summary>Sürüm 0.1.0-beta ise ya da komut yoksa</summary>
 
-Sürümler henüz imzalı değil; proje [SignPath Foundation](https://signpath.org)'ın ücretsiz kod imzalamasına başvuracak. O
-zamana kadar `gh attestation verify StickIn-vX.Y.Z-x64-setup.exe -R burakxrd/stickin` dosyayı bu reponun CI'ının derlediğini
-doğrular.
+Windows sürücüsü orada başka bir harf alabilir. `dir C:\Windows` ve `dir D:\Windows` ile bak, ilk komuta doğru harfi yaz.
 
-- Sürümlerin yazarı, inceleyeni ve onaylayanı: [burakxrd](https://github.com/burakxrd).
-- Sürüm dosyaları yalnızca bir sürüm etiketinden, [GitHub Actions](.github/workflows/build.yml)'ta derlenir.
-- Gizlilik: bu program ağdaki başka sistemlere hiçbir bilgi göndermez.
+```bat
+reg load HKLM\OFF C:\Windows\System32\config\SOFTWARE
+reg delete "HKLM\OFF\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{22bcb6c7-daab-4fe6-a531-7ad9dc340d0d}" /f
+reg unload HKLM\OFF
+wpeutil reboot
+```
+
+</details>
 
 ## Devamı
 

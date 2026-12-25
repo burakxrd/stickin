@@ -79,6 +79,13 @@ kaldırmayı Windows Server'da dener. VM'de elle bakılacaklar (`S0-temiz`'den, 
 - Not: LogonUI'yi gerçekten çökertmek gerekmez; denenen, kurtarma komutlarının yazıldığı gibi çalışması.
   Bitince `S2-kurulu`'ya dön.
 
+### 1b. [VM] Kurtarma komutu (`stickin-off`)
+
+- Ön koşul: `S2-kurulu`, `stickin-off.cmd` içeren sürüm.
+- Yap: Kurtarma ortamında Komut İstemi'ni aç, `C:\Windows\stickin-off` yaz, sonunda bir tuşa bas.
+- Beklenen: "StickIn is off" yazar, bilgisayar yeniden başlar. StickIn tile'ı yok, parola ve PIN çalışıyor.
+  Kurulum yeniden çalıştırılınca eski anahtarla giriş yine çalışır.
+
 ### 2. [VM] Eski sürüm kuruluyken iki kez üst üste güncelleme (`.old` DLL)
 
 - Ön koşul: `S1-eski`. Win+L ile bir kez kilitle ve aç (LogonUI eski DLL'i yüklesin).
@@ -265,6 +272,7 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
 | Kurulum 4 | Ayarlar'dan kaldırma | VM | denenmedi |  | CI'da Windows Server'da geçiyor |
 | Otomatik giriş 1-3 | Kapalı, kapalıyken takma, yeniden açık | VM | geçti | 2026-12-23 | Win11 |
 | 1 | WinRE kurtarması | VM | geçti | 2026-12-18 | Win11 26100, BitLocker kapalı |
+| 1b | Kurtarma komutu (`stickin-off`) | VM | geçti | 2026-12-23 | Win11, WinRE, BitLocker kapalı; yeniden kurunca eski anahtar çalıştı |
 | 2 | Eski sürüm kuruluyken iki kez güncelleme (`.old`) | VM | geçti | 2026-12-18 | Win11 |
 | 3 | Kaldırma, eski `.old` dosyalarıyla | VM | geçti | 2026-12-18 | Win11 |
 | 4 | N1: güvensiz paket klasörü | VM | geçti | 2026-12-18 | Win11 |
