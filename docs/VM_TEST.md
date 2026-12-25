@@ -245,14 +245,19 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
   ve onay sorusu çıkar; "Hayır" denirse anahtar yazılmaz. Bazı dahili okuyucular içeriden USB'ye bağlıdır; o zaman uyarı çıkmaz, sonucu yaz.
 - Trace'te: kart okuyucu dahili ve USB değilse provider yine dener (davranış değişmedi).
 
-### 25. [VM/DONANIM] G/Ç'de bekleten aygıt (N3)
+### 25. [VM/DONANIM] Yanıt vermeyen sürücü (N3)
 
-- Ön koşul: VM'de anahtarlı A belleği takılı, sonra `virsh qemu-monitor-command` ile G/Ç'si durdurulmuş ya da çok
-  yavaşlatılmış. Donanımda yavaş ya da bozuk bir bellek.
-- Yap: Win+L, kilit ekranında parola kutusunu ve klavyeyi dene. B belleğini tak. Sonra A'nın G/Ç'sini aç, dokunma.
-- Beklenen: ekran bir kez en fazla ~2 sn bekler. B ile giriş çalışır. A yeniden yanıt verince kendiliğinden giriş
-  **olmaz**, tile "hazır" der.
-- Trace'te: `W drives not responding 0x...`, A dönünce `W key drives 0x... (responding again)`, `autologon=0`.
+- Ön koşul: `S2-kurulu`, `Trace`=1. VM'de A belleği `<iotune><total_bytes_sec>512</total_bytes_sec></iotune>` ile takılır
+  (bağlanması ~20 sn sürer), `virsh blkdeviotune ... --total-bytes-sec 0 --live` ile serbest bırakılır.
+  Donanımda yavaş ya da bozuk bir bellek.
+- a) Donma: Win+L, 22 sn bekle, yavaş A'yı tak. Trace'te `W volume event` görününce perdeyi kaldır, "Oturum açma
+  seçenekleri"nden PIN'i seç.
+  Beklenen: en fazla ~2 sn sonra tile "Bir USB sürücü yanıt vermiyor" der, PIN kutusu açılır. Trace'te
+  `W drives not responding 0x...` ve `C RefreshStatus hr=0x80040209`.
+- b) Geç yanıt: Win+L'den hemen sonra A'yı 1536 bayt/sn ile tak, `W volume event`'ten sonra 64 bayt/sn'ye düşür, 25 sn
+  bekle, serbest bırak, hiçbir şeye dokunma.
+  Beklenen: giriş **olmaz**. Trace'te `(added after start-up or wake: waits for the curtain)` ve `autologon=0`.
+- `trace.log`'u LogonUI çalışırken silme: yeniden başlayana kadar yazmaz.
 
 ### 26. [VM] Geri yükleme noktası sıklık ayarı
 
@@ -294,7 +299,8 @@ Belleklerin her biri FAT32 ve NTFS ile ayrı ayrı denenir (974d2eb dersi).
 | 22 | 2-3 farklı bellek: seri no | Donanım | denenmedi |  |  |
 | 23 | Aynı seri no'lu iki bellek | Donanım | denenmedi |  |  |
 | 24 | USB hub, kart okuyucu, USB-C adaptör | Donanım | denenmedi |  |  |
-| 25 | G/Ç'de bekleten aygıt (gözlem) | Donanım | denenmedi |  |  |
+| 25 | Yanıt vermeyen sürücü (N3) | VM | geçti | 2026-12-25 | Win11. Betada (a) PIN açılmadı, (b) kimse yokken oturum açıldı; düzeltmeyle ikisi de doğru |
+| 25 | Yanıt vermeyen sürücü (N3) | Donanım | denenmedi |  | Gerçek bozuk bellek |
 | 26 | Geri yükleme noktası sıklık ayarı | VM | geçti | 2026-12-18 | Kurulum nokta sırasında öldürüldü, sonraki kurulum değeri geri koydu |
 
 ## Daha eski sonuçlar

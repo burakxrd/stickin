@@ -9,8 +9,13 @@
 
 ### Fixed
 
-- A broken or very slow USB drive no longer freezes the sign-in screen: it waits at most 2 seconds for the drives,
-  then says that a drive is not responding. Other sticks keep working meanwhile.
+- A USB drive that hangs or is very slow no longer blocks the sign-in screen. Until now PIN and password could not be
+  opened while it hung. StickIn now waits at most 2 seconds, says that a drive is not responding, and carries on.
+
+### Security
+
+- A key stick plugged in right after locking or waking, but so slow that it answered only after the 20-second wait,
+  signed in by itself with nobody at the PC. It now waits until the lock screen is lifted, however late it answers.
 
 ## [0.1.0-beta] - 2026-12-23
 

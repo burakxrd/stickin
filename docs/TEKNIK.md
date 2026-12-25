@@ -28,6 +28,7 @@ Kullanım için [README](../README.tr.md). Bu belge nasıl çalıştığını, s
 | Başka kullanıcı seçiliyken USB takılır | LogonUI anahtarın kullanıcısına geçer ve giriş yapar. |
 | Birden fazla bellek takılı (ör. kopya + asıl) | Kullanıcının SID'sini taşıyan her bellek denenir; asıl olan açar. |
 | USB yok | Tile'da "USB anahtar algılanmadı" yazar. Parola tile'ı "Oturum açma seçenekleri"nden kullanılabilir. |
+| USB sürücü yanıt vermiyor (bozuk ya da çok yavaş) | Her sürücü ayrı thread'de okunur, en fazla 2 sn beklenir. Tile'da "Bir USB sürücü yanıt vermiyor" yazar; PIN, parola ve diğer bellekler çalışır. |
 | Başka kullanıcının / kopya / eski anahtar | Tile'da neden yazar, giriş denenmez. |
 | Hesap domain / iş / okul hesabı | Tile'da "sadece yerel ve Microsoft hesaplarıyla çalışır" yazar, giriş denenmez. |
 | Parola değişmiş | Tek deneme reddedilir, anahtar bloklanır, tile'da yeniden kayıt mesajı çıkar. |
